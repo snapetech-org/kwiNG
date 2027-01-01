@@ -80,6 +80,7 @@ TerminalWidget::TerminalWidget(QWidget *parent)
     });
 
     connect(m_terminal, &TerminalView::multilinePasteRequested, this, &TerminalWidget::multilinePasteRequested);
+    connect(m_terminal, &TerminalView::pasteConfirmationRequested, this, &TerminalWidget::pasteConfirmationRequested);
     connect(m_terminal, &TerminalView::linkActivated, this, &TerminalWidget::linkActivated);
     connect(m_terminal, &TerminalView::focusRequested, this, [this] {
         setFocus(Qt::OtherFocusReason);

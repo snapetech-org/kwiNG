@@ -541,6 +541,13 @@ public:
      */
     Q_INVOKABLE bool pasteApprovedText(const QString &text);
     /*!
+     * \qmlmethod string Session::sanitizedPasteText(string text)
+     * Returns the exact text pasteApprovedText() will send after filtering
+     * unsafe control characters and normalizing line endings.
+     */
+    Q_INVOKABLE QString sanitizedPasteText(const QString &text) const;
+    [[nodiscard]] static bool containsUnsafePasteControlCodes(const QString &text);
+    /*!
      * \qmlmethod string Session::historyText()
      * Returns the active screen's retained text, including its scrollback.
      * Soft-wrapped lines are joined and trailing whitespace is trimmed.

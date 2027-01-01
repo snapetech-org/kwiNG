@@ -2109,6 +2109,7 @@ bool TerminalSession::applyOutputWatchProfileSetting(const QString &setting, boo
         QStringLiteral("visual-bell"), QStringLiteral("cursor-blink"),
         QStringLiteral("bold-font"), QStringLiteral("bold-bright-colors"),
         QStringLiteral("sixel-scrolls-right"), QStringLiteral("confirm-multiline-paste"), QStringLiteral("copy-on-select"),
+        QStringLiteral("confirm-control-code-paste"), QStringLiteral("confirm-large-paste"),
         QStringLiteral("require-ctrl-for-links"), QStringLiteral("allow-bracketed-paste"),
         QStringLiteral("allow-terminal-clipboard-writes"),
         QStringLiteral("allow-alternate-scroll"), QStringLiteral("allow-application-title"),
@@ -2241,6 +2242,8 @@ QVariantMap TerminalSession::presetProfileSettings() const
     add(QStringLiteral("bold-bright-colors"), m_preset.interaction.boldBrightColors);
     add(QStringLiteral("sixel-scrolls-right"), m_preset.interaction.sixelScrollsRight);
     add(QStringLiteral("confirm-multiline-paste"), m_preset.interaction.confirmMultilinePaste);
+    add(QStringLiteral("confirm-control-code-paste"), m_preset.interaction.confirmControlCodePaste);
+    add(QStringLiteral("confirm-large-paste"), m_preset.interaction.confirmLargePaste);
     add(QStringLiteral("copy-on-select"), m_preset.interaction.copyOnSelect);
     add(QStringLiteral("require-ctrl-for-links"), m_preset.interaction.requireCtrlForLinks);
     add(QStringLiteral("allow-bracketed-paste"), m_preset.interaction.allowBracketedPaste);

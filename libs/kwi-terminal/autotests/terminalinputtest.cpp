@@ -201,6 +201,7 @@ private Q_SLOTS:
     void modifiedArrowsReachChild();
     void selectionKeepsShiftArrows();
     void confirmsAndSanitizesPaste();
+    void confirmsUnsafeAndLargePastesByPolicy();
     void reportsMouseTrackingModes_data();
     void reportsMouseTrackingModes();
     void mouseShiftCapture_data();
@@ -533,12 +534,51 @@ void TerminalInputTest::confirmsAndSanitizesPaste()
     const QString paste = QStringLiteral("one\r\ntwo\x1b[201~\x03\x7f\t\u202eשלום👩‍💻") + QChar(0x85);
     QGuiApplication::clipboard()->setText(paste);
     QSignalSpy requested{&fixture.view, &TerminalView::multilinePasteRequested};
+    QSignalSpy safetyRequested{&fixture.view, &TerminalView::pasteConfirmationRequested};
     fixture.view.paste();
     QCOMPARE(requested.size(), 1);
+    QCOMPARE(safetyRequested.size(), 1);
+    QCOMPARE(safetyRequested.first().at(2).toBool(), true);
+    QCOMPARE(safetyRequested.first().at(3).toBool(), true);
+    QCOMPARE(safetyRequested.first().at(4).toBool(), false);
+    QCOMPARE(fixture.session.sanitizedPasteText(paste), QStringLiteral("one\rtwo[201~\t\u202eשלום👩‍💻"));
     QVERIFY(fixture.captured().isEmpty());
     QCOMPARE(requested.first().at(0).value<Kwi::Session *>(), &fixture.session);
     fixture.session.pasteApprovedText(requested.first().at(1).toString());
     QTRY_COMPARE(fixture.captured(), QByteArray("\x1b[200~one\rtwo[201~\t") + QStringLiteral("\u202eשלום👩‍💻").toUtf8() + QByteArray("\x1b[201~"));
+}
+
+void TerminalInputTest::confirmsUnsafeAndLargePastesByPolicy()
+{
+    InputFixture fixture;
+    QVERIFY(fixture.start());
+    QSignalSpy requested{&fixture.view, &TerminalView::pasteConfirmationRequested};
+
+    const QString unsafe = QStringLiteral("echo ") + QChar(0x1b) + QStringLiteral("[31m") + QChar(0x03);
+    fixture.view.requestPaste(unsafe);
+    QCOMPARE(requested.size(), 1);
+    QCOMPARE(requested.first().at(2).toBool(), false);
+    QCOMPARE(requested.first().at(3).toBool(), true);
+    QCOMPARE(requested.first().at(4).toBool(), false);
+    QVERIFY(fixture.captured().isEmpty());
+
+    fixture.view.setConfirmControlCodePaste(false);
+    requested.clear();
+    fixture.view.requestPaste(unsafe);
+    QCOMPARE(requested.size(), 0);
+    QTRY_VERIFY(!fixture.captured().isEmpty());
+
+    requested.clear();
+    const QString large(16 * 1024 + 1, QLatin1Char('x'));
+    fixture.view.requestPaste(large);
+    QCOMPARE(requested.size(), 0);
+
+    fixture.view.setConfirmLargePaste(true);
+    fixture.view.requestPaste(large);
+    QCOMPARE(requested.size(), 1);
+    QCOMPARE(requested.first().at(2).toBool(), false);
+    QCOMPARE(requested.first().at(3).toBool(), false);
+    QCOMPARE(requested.first().at(4).toBool(), true);
 }
 
 void TerminalInputTest::reportsMouseTrackingModes_data()

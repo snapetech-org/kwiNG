@@ -788,6 +788,40 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Control code paste confirmation:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetConfirmControlCodePaste"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Application setting"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Confirm"), value: 1 },
+                        { label: KI18n.i18nc("@item", "Do not confirm"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.confirmControlCodePaste))
+                    onActivated: index => root.editor.confirmControlCodePaste = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Large paste confirmation:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetConfirmLargePaste"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Application setting"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Confirm"), value: 1 },
+                        { label: KI18n.i18nc("@item", "Do not confirm"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.confirmLargePaste))
+                    onActivated: index => root.editor.confirmLargePaste = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
                 title: KI18n.i18nc("@label:listbox", "Copy on selection:")
                 contentItem: Controls.ComboBox {
                     objectName: "presetCopyOnSelect"
@@ -1424,7 +1458,11 @@ SettingsPage {
                            root.interactionPolicySummary(transferReview.review.allowBracketedPaste,
                                KI18n.i18nc("@info", "Bracketed paste allowed"), KI18n.i18nc("@info", "Bracketed paste disabled")),
                            root.interactionPolicySummary(transferReview.review.allowTerminalClipboardWrites,
-                               KI18n.i18nc("@info", "Terminal clipboard writes allowed"), KI18n.i18nc("@info", "Terminal clipboard writes denied"))].join(" · ")
+                               KI18n.i18nc("@info", "Terminal clipboard writes allowed"), KI18n.i18nc("@info", "Terminal clipboard writes denied")),
+                           root.interactionPolicySummary(transferReview.review.confirmControlCodePaste,
+                               KI18n.i18nc("@info", "Control code paste confirmation on"), KI18n.i18nc("@info", "Control code paste confirmation off")),
+                           root.interactionPolicySummary(transferReview.review.confirmLargePaste,
+                               KI18n.i18nc("@info", "Large paste confirmation on"), KI18n.i18nc("@info", "Large paste confirmation off"))].join(" · ")
                     textFormat: Text.PlainText
                     wrapMode: Text.WrapAnywhere
                 }

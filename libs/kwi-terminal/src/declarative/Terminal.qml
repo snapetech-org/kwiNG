@@ -89,6 +89,11 @@ FocusScope {
     */
     signal multilinePasteRequested(Session origin, string text)
     /*!
+        \qmlsignal Terminal::pasteConfirmationRequested(Session origin, string text, bool multiline, bool controlCodes, bool large)
+        Forwards the terminal view's paste safety review request.
+    */
+    signal pasteConfirmationRequested(Session origin, string text, bool multiline, bool controlCodes, bool large)
+    /*!
         \qmlsignal Terminal::contextMenuRequested(point position)
         Forwards \l {TerminalView::contextMenuRequested()}{view.contextMenuRequested()}
         with \a position in \l view coordinates.
@@ -124,6 +129,8 @@ FocusScope {
         ].filter(text => text.length > 0).join(" ")
 
         onMultilinePasteRequested: (origin, text) => root.multilinePasteRequested(origin, text)
+        onPasteConfirmationRequested: (origin, text, multiline, controlCodes, large) =>
+            root.pasteConfirmationRequested(origin, text, multiline, controlCodes, large)
         onContextMenuRequested: position => root.contextMenuRequested(position)
         onLinkActivated: url => root.linkActivated(url)
 

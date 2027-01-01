@@ -3745,13 +3745,16 @@ Kirigami.AbstractApplicationWindow {
 
                 onClosePaneRequested: session => root.sessionModel.closePane(session)
                 onPaneMenuRequested: position => (paneMenuLoader.load() as Controls.Menu).popup(workspace, position.x, position.y)
-                onMultilinePasteRequested: (origin, text) => {
+                onPasteConfirmationRequested: (origin, text, multiline, controlCodes, large) => {
                     const pasteDialog = pasteLoader.load() as PasteDialog;
                     if (pasteDialog.visible || origin !== root.currentSession) return;
                     pasteDialog.targetSession = origin;
                     pasteDialog.reviewedContext = origin.contextRevision;
                     pasteDialog.reviewedMode = origin.pasteContext();
                     pasteDialog.pasteContent = text;
+                    pasteDialog.multiline = multiline;
+                    pasteDialog.controlCodes = controlCodes;
+                    pasteDialog.large = large;
                     pasteDialog.open();
                 }
 
@@ -4222,9 +4225,13 @@ Kirigami.AbstractApplicationWindow {
         property string reviewedContext
         property string reviewedMode
         property string pasteContent
+        property bool multiline: false
+        property bool controlCodes: false
+        property bool large: false
         property int page: 0
         property bool stripEnding: false
-        readonly property string approved: stripEnding ? pasteContent.replace(/[\r\n]+$/, "") : pasteContent
+        readonly property string approved: targetSession
+            ? targetSession.sanitizedPasteText(stripEnding ? pasteContent.replace(/[\r\n]+$/, "") : pasteContent) : ""
         readonly property int pageSize: 8192
         readonly property int pages: Math.max(1, Math.ceil(approved.length / pageSize))
         readonly property int lineCount: approved.length ? (approved.match(/\r\n|[\n\r]/g) ?? []).length + (/([\r\n])$/.test(approved) ? 0 : 1) : 0
@@ -4243,7 +4250,7 @@ Kirigami.AbstractApplicationWindow {
         contentBottomPadding: Kirigami.Units.smallSpacing
         closePolicy: Controls.Popup.CloseOnEscape
         dialogType: Kirigami.PromptDialog.Warning
-        title: KI18n.i18nc("@title:window", "Paste Multiple Lines?")
+        title: KI18n.i18nc("@title:window", "Review Paste")
         footer: PromptDialogFooter {
             id: pasteDialogFooter
 
@@ -4260,7 +4267,8 @@ Kirigami.AbstractApplicationWindow {
             leadingComponent: Controls.CheckBox {
                 objectName: "pasteDoNotAskAgain"
                 text: KI18n.i18nc("@option:check", "Do not ask again")
-                visible: !pasteDialog.targetSession?.privilegeBoundary
+                visible: pasteDialog.multiline && !pasteDialog.controlCodes && !pasteDialog.large
+                    && !pasteDialog.targetSession?.privilegeBoundary
                 enabled: !root.appSettings.isConfirmMultilinePasteImmutable
                 checked: pasteDialog.doNotAskAgain
 
@@ -4280,6 +4288,16 @@ Kirigami.AbstractApplicationWindow {
                     + " " + KI18n.i18ncp("@info", "%1 line.", "%1 lines.", pasteDialog.lineCount)
                 maximumLineCount: 3
                 elide: Text.ElideMiddle
+                wrapMode: Text.WordWrap
+            }
+
+            Controls.Label {
+                Layout.fillWidth: true
+                visible: pasteDialog.controlCodes || pasteDialog.large
+                textFormat: Text.PlainText
+                text: [pasteDialog.controlCodes ? KI18n.i18nc("@info", "Terminal control characters will be removed before pasting.") : "",
+                    pasteDialog.large ? KI18n.i18nc("@info", "This paste is larger than 16 KiB and may take time to process.") : ""]
+                    .filter(reason => reason.length > 0).join(" ")
                 wrapMode: Text.WordWrap
             }
 
@@ -4364,11 +4382,17 @@ Kirigami.AbstractApplicationWindow {
             }
 
             pasteContent = "";
+            multiline = false;
+            controlCodes = false;
+            large = false;
             targetSession = null;
         }
 
         onRejected: {
             pasteContent = "";
+            multiline = false;
+            controlCodes = false;
+            large = false;
             targetSession = null;
         }
     }

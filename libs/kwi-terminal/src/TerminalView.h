@@ -193,6 +193,17 @@ class KWI_TERMINAL_EXPORT TerminalView : public QQuickItem
      */
     Q_PROPERTY(bool confirmMultilinePaste MEMBER m_confirmMultilinePaste NOTIFY confirmMultilinePasteChanged)
     /*!
+     * \qmlproperty bool TerminalView::confirmControlCodePaste
+     * Whether a paste containing control characters other than tab or line
+     * endings requires review. The default is true.
+     */
+    Q_PROPERTY(bool confirmControlCodePaste MEMBER m_confirmControlCodePaste NOTIFY confirmControlCodePasteChanged)
+    /*!
+     * \qmlproperty bool TerminalView::confirmLargePaste
+     * Whether pastes larger than 16 KiB require review. The default is false.
+     */
+    Q_PROPERTY(bool confirmLargePaste MEMBER m_confirmLargePaste NOTIFY confirmLargePasteChanged)
+    /*!
      * \qmlproperty bool TerminalView::copyOnSelect
      * Whether completing a mouse selection copies it to the clipboard. The default
      * is false. The primary selection is updated regardless of this setting on
@@ -462,9 +473,10 @@ public:
     Q_INVOKABLE void pasteSelection();
     /*!
      * \qmlmethod void TerminalView::requestPaste(string text)
-     * Applies the view's paste policy to \a text. When confirmMultilinePaste is true
-     * and the text contains a line break, emits multilinePasteRequested(). Otherwise
-     * passes it to Session::pasteApprovedText().
+     * Applies the view's paste policy to \a text. If an enabled confirmation rule
+     * matches, emits pasteConfirmationRequested() before any text is sent. Otherwise
+     * passes it to Session::pasteApprovedText(). The compatibility signal
+     * multilinePasteRequested() is also emitted for multiline text.
      *
      * Does nothing without a session or when Session::readOnly is true.
      */
@@ -558,6 +570,8 @@ Q_SIGNALS:
     void backgroundOpacityChanged();
     void paddingChanged();
     void confirmMultilinePasteChanged();
+    void confirmControlCodePasteChanged();
+    void confirmLargePasteChanged();
     void copyOnSelectChanged();
     void shortcutModeChanged();
     void escapeShortcutEnabledChanged();
@@ -572,12 +586,19 @@ Q_SIGNALS:
     void scrollChanged();
     /*!
      * \qmlsignal TerminalView::multilinePasteRequested(Session origin, string text)
-     * Emitted when a paste of \a text needs confirmation. If approved, call
-     * \l {Session::pasteApprovedText()}{origin.pasteApprovedText(text)}. Keep the
-     * request associated with \a origin even if the view switches to another session
-     * while the confirmation is open. Do not paste if that session has been destroyed.
+     * Emitted when multiline paste confirmation is required. Keep the request
+     * associated with \a origin even if the view switches sessions. The embedding
+     * application should preview \l {Session::sanitizedPasteText()}{origin.sanitizedPasteText(text)}
+     * and send that reviewed value only if \a origin is still valid.
      */
     void multilinePasteRequested(Kwi::Session *origin, const QString &text);
+    /*!
+     * \qmlsignal TerminalView::pasteConfirmationRequested(Session origin, string text, bool multiline, bool controlCodes, bool large)
+     * Emitted when an enabled paste safety policy requires review. Preview the
+     * sanitized value from \a origin and bind approval to that session even if
+     * the view switches sessions while review is open.
+     */
+    void pasteConfirmationRequested(Kwi::Session *origin, const QString &text, bool multiline, bool controlCodes, bool large);
     /*!
      * \qmlsignal TerminalView::contextMenuRequested(point position)
      * Emitted when a context menu is requested at \a position in view coordinates.
@@ -739,6 +760,8 @@ private:
     QPointF m_dragStart;
 
     bool m_confirmMultilinePaste{true};
+    bool m_confirmControlCodePaste{true};
+    bool m_confirmLargePaste{false};
     bool m_copyOnSelect{false};
     int m_shortcutMode{TerminalFirst};
     bool m_escapeShortcutEnabled{false};

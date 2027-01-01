@@ -77,6 +77,10 @@ TerminalComponents.Terminal {
         ? applicationSession.presetCursorBlinking === 1 : settings ? settings.cursorBlinking : false)
     view.confirmMultilinePaste: !!applicationSession?.privilegeBoundary
         || root.profileSetting("confirm-multiline-paste", settings ? settings.confirmMultilinePaste : true)
+    view.confirmControlCodePaste: !!applicationSession?.privilegeBoundary
+        || root.profileSetting("confirm-control-code-paste", true)
+    view.confirmLargePaste: !!applicationSession?.privilegeBoundary
+        || root.profileSetting("confirm-large-paste", false)
     view.copyOnSelect: root.profileSetting("copy-on-select", settings ? settings.copyOnSelect : false)
     view.shortcutMode: settings ? settings.shortcutMode : 0
     view.requireCtrlForLinks: root.profileSetting("require-ctrl-for-links", settings ? settings.requireCtrlForLinks : true)

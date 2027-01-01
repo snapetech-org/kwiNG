@@ -375,8 +375,14 @@ void ConsumerTest::deferredPasteUsesOriginSession()
     const QString paste = QStringLiteral("one\r\ntwo\x1b[201~\x03\x7f\t") + QChar(0x85);
     QSignalSpy requested{view, SIGNAL(multilinePasteRequested(Kwi::Session *, QString))};
     QVERIFY(requested.isValid());
+    QSignalSpy safetyRequested{view, SIGNAL(pasteConfirmationRequested(Kwi::Session *, QString, bool, bool, bool))};
+    QVERIFY(safetyRequested.isValid());
     QVERIFY(invokeText(view, "requestPaste", paste));
     QCOMPARE(requested.count(), 1);
+    QCOMPARE(safetyRequested.count(), 1);
+    QCOMPARE(safetyRequested.first().at(2).toBool(), true);
+    QCOMPARE(safetyRequested.first().at(3).toBool(), true);
+    QCOMPARE(safetyRequested.first().at(4).toBool(), false);
     QPointer<QObject> origin = requested.first().at(0).value<QObject *>();
     QCOMPARE(origin.data(), process.get());
     QCOMPARE(requested.first().at(1).toString(), paste);

@@ -2299,6 +2299,7 @@ void TabModelTest::outputWatchCommandTimelineSettings()
         QStringLiteral("visual-bell"), QStringLiteral("cursor-blink"), QStringLiteral("bold-font"),
         QStringLiteral("bold-bright-colors"), QStringLiteral("sixel-scrolls-right"),
         QStringLiteral("confirm-multiline-paste"),
+        QStringLiteral("confirm-control-code-paste"), QStringLiteral("confirm-large-paste"),
         QStringLiteral("copy-on-select"), QStringLiteral("require-ctrl-for-links"),
         QStringLiteral("prevent-idle-sleep"), QStringLiteral("allow-bracketed-paste"),
         QStringLiteral("allow-terminal-clipboard-writes"),
@@ -6168,7 +6169,7 @@ void TabModelTest::presetTerminalInteractionPoliciesApplyToLiveSessions()
     TerminalPresets presets{&settings};
     const QString name = QStringLiteral("Interaction policy ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
     const LaunchSettings recipe{.command = {QStringLiteral("/bin/sh")}};
-    const TerminalPresetInteraction interaction{1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 0};
+    const TerminalPresetInteraction interaction{1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0};
     QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2,
                                -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, interaction));
     QVERIFY(presets.setDefaultPreset(name));
@@ -6185,6 +6186,8 @@ void TabModelTest::presetTerminalInteractionPoliciesApplyToLiveSessions()
     QCOMPARE(effective.value(QStringLiteral("bold-bright-colors")).toBool(), true);
     QCOMPARE(effective.value(QStringLiteral("sixel-scrolls-right")).toBool(), false);
     QCOMPARE(effective.value(QStringLiteral("confirm-multiline-paste")).toBool(), true);
+    QCOMPARE(effective.value(QStringLiteral("confirm-control-code-paste")).toBool(), true);
+    QCOMPARE(effective.value(QStringLiteral("confirm-large-paste")).toBool(), false);
     QCOMPARE(effective.value(QStringLiteral("copy-on-select")).toBool(), false);
     QCOMPARE(effective.value(QStringLiteral("require-ctrl-for-links")).toBool(), true);
     QCOMPARE(effective.value(QStringLiteral("allow-bracketed-paste")).toBool(), false);
@@ -6194,7 +6197,7 @@ void TabModelTest::presetTerminalInteractionPoliciesApplyToLiveSessions()
     session.feed("\x1b]52;c;ZGVuaWVk\x07");
     QCOMPARE(clipboard->text(), originalClipboardText);
 
-    const TerminalPresetInteraction updated{0, 1, 0, 1, 0, 1, 0, 1, -1, 1, 1};
+    const TerminalPresetInteraction updated{0, 1, 0, 1, 0, 1, 0, 1, -1, 1, 1, 0, 1};
     QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2,
                                -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, updated));
     const auto changed = session.presetProfileSettings();
@@ -6205,6 +6208,8 @@ void TabModelTest::presetTerminalInteractionPoliciesApplyToLiveSessions()
     QCOMPARE(changed.value(QStringLiteral("bold-bright-colors")).toBool(), false);
     QCOMPARE(changed.value(QStringLiteral("sixel-scrolls-right")).toBool(), true);
     QCOMPARE(changed.value(QStringLiteral("confirm-multiline-paste")).toBool(), false);
+    QCOMPARE(changed.value(QStringLiteral("confirm-control-code-paste")).toBool(), false);
+    QCOMPARE(changed.value(QStringLiteral("confirm-large-paste")).toBool(), true);
     QCOMPARE(changed.value(QStringLiteral("copy-on-select")).toBool(), true);
     QCOMPARE(changed.value(QStringLiteral("allow-bracketed-paste")).toBool(), true);
     QCOMPARE(changed.value(QStringLiteral("allow-terminal-clipboard-writes")).toBool(), true);

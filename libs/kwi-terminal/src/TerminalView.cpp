@@ -1943,8 +1943,13 @@ void TerminalView::requestPaste(const QString &text)
         return;
     }
 
-    if (m_confirmMultilinePaste && (text.contains(QLatin1Char('\n')) || text.contains(QLatin1Char('\r')))) {
-        Q_EMIT multilinePasteRequested(m_session, text);
+    constexpr qsizetype LargePasteThresholdBytes{16 * 1024};
+    const bool multiline = text.contains(QLatin1Char('\n')) || text.contains(QLatin1Char('\r'));
+    const bool controlCodes = Session::containsUnsafePasteControlCodes(text);
+    const bool large = text.toUtf8().size() > LargePasteThresholdBytes;
+    if ((m_confirmMultilinePaste && multiline) || (m_confirmControlCodePaste && controlCodes) || (m_confirmLargePaste && large)) {
+        Q_EMIT pasteConfirmationRequested(m_session, text, multiline, controlCodes, large);
+        if (m_confirmMultilinePaste && multiline) Q_EMIT multilinePasteRequested(m_session, text);
     } else {
         if (m_session->pasteApprovedText(text)) {
             Q_EMIT pasteAccepted(text);

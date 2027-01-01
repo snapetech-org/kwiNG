@@ -691,14 +691,7 @@ bool Session::pasteApprovedText(const QString &text)
         return false;
     }
 
-    QString clean{text};
-    clean.replace(QStringLiteral("\r\n"), QStringLiteral("\r"));
-    clean.replace(QLatin1Char('\n'), QLatin1Char('\r'));
-    clean.removeIf([](QChar character) {
-        const auto code = character.unicode();
-
-        return (code < 0x20 && code != '\t' && code != '\r') || (code >= 0x7f && code <= 0x9f);
-    });
+    const QString clean = sanitizedPasteText(text);
 
     const bool accepted{sendInteractiveInput(m_terminal->encodePaste(clean.toUtf8(), bracketedPasteEnabled()))};
 
@@ -708,6 +701,26 @@ bool Session::pasteApprovedText(const QString &text)
     }
 
     return accepted;
+}
+
+QString Session::sanitizedPasteText(const QString &text) const
+{
+    QString clean{text};
+    clean.replace(QStringLiteral("\r\n"), QStringLiteral("\r"));
+    clean.replace(QLatin1Char('\n'), QLatin1Char('\r'));
+    clean.removeIf([](QChar character) {
+        const auto code = character.unicode();
+        return (code < 0x20 && code != '\t' && code != '\r') || (code >= 0x7f && code <= 0x9f);
+    });
+    return clean;
+}
+
+bool Session::containsUnsafePasteControlCodes(const QString &text)
+{
+    return std::ranges::any_of(text, [](QChar character) {
+        const auto code = character.unicode();
+        return (code < 0x20 && code != '\t' && code != '\r' && code != '\n') || (code >= 0x7f && code <= 0x9f);
+    });
 }
 
 Session::ProgressState Session::progressState() const

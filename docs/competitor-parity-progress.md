@@ -85,7 +85,7 @@ See [Workspace tools](workspace-tools.md) for usage. The separate [desktop autom
 | K02 | Text, fonts and input methods | Existing font controls; automated preedit/commit coverage | Real IME composition, grapheme, ligature, bidi, font fallback and keyboard-layout qualification. |
 | K03 | Terminal compatibility and recovery | Existing libghostty-vt | Protocol fixtures, DECRQSS/OSC compatibility, malformed/large stream recovery and long-running PTY tests. |
 | K04 | Accessibility | Accessible labels and standard controls in new dialogs; isolated KWin Wayland menu and submenu AT-SPI roles, names and actions; action-picker and Escape focus-return checks | Human NVDA/VoiceOver/Orca runs and announcement quality, scaling/high-contrast, and broader focus audits. |
-| K05 | Input, clipboard and privacy | Reviewed paste, private panes, explicit recording consent, ephemeral template values | Secret detection/redaction, dangerous-control-code and large-paste review, terminal clipboard read prompts and format/size controls, remote consent and platform qualification; preset allow/deny for OSC 52 and Kitty clipboard writes is implemented. |
+| K05 | Input, clipboard and privacy | Reviewed multiline paste, dangerous-control-code filtering and confirmation, optional confirmation above 16 KiB, private panes, explicit recording consent, ephemeral template values | Secret detection/redaction, terminal clipboard read prompts and format/size controls, remote consent and platform qualification; unsafe-control and large-paste policies are per preset with temporary pane overrides. Preset allow/deny for OSC 52 and Kitty clipboard writes is implemented. |
 | K06 | Session diagnostics | Session Details, local resource/process snapshot, redacted summary; authenticated remote Linux snapshot | Deeper process tree, more remote operating systems, live qualification and richer provider diagnostics. |
 | K07 | Embedding/KPart | Existing project architecture | Embedded workflow tool APIs, host integration and KPart tests, no forced desktop UI. |
 | K08 | Action discovery | Real action palette, ranking, transient recency, persistent pins, synonyms and contextual disabled reasons | Full action-to-surface route inventory, richer shortcut conflict feedback, complete keyboard/AT qualification. |
@@ -3104,3 +3104,28 @@ no local test or build was run.
   `/home/keith/.codex/task-scratch/kwing-k01-scale-20261230/build-main-a11y-61938482/`
   and
   `/home/keith/.codex/task-scratch/kwing-k01-scale-20261230/orca-screen-reader-role-61938482/`.
+
+### January 1 reviewed paste safety parity
+
+- kitty's current `paste_actions` reference confirms terminal-control-code
+  review and a separate `confirm-if-large` threshold above 16 KiB. iTerm2 also
+  documents multiline confirmation, shell-prompt-specific confirmation, and an
+  Advanced Paste editor. These give kwiNG's paste warnings separate, explicit
+  reasons instead of treating every review as a multiline case.
+- The terminal now detects unsafe C0/C1 control characters and UTF-8 payloads
+  larger than 16 KiB. Control-code confirmation defaults on; large-paste
+  confirmation defaults off. Both can inherit or be set per launch preset and
+  can be overridden temporarily by Output Watch. Privilege-boundary panes
+  require all three review classes.
+- QML and the native KPart carry the same reason flags into review. The preview
+  is built from the terminal's own paste sanitizer, so removed control bytes
+  are not shown as if they will be sent. The reviewed target, terminal context
+  revision, read-only check, bracketed framing policy and existing multiline
+  preference remain in force. Portable preset schema and profile sync advanced
+  to version 13 with independent merge keys and inherited defaults for older
+  documents.
+- Regression coverage now includes control-code and >16 KiB decisions,
+  sanitizer output, compatibility forwarding, preset migration/import/export,
+  independent sync merges, live preset settings and Output Watch setting
+  acceptance. Validation is queued on the private Linux runner; no local build
+  or test was run.

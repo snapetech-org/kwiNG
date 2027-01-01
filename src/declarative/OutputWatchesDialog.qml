@@ -105,6 +105,8 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Terminal · Bright colors for bold text"), value: "bold-bright-colors" },
         { label: KI18n.i18nc("@item", "Terminal · Sixel advances right"), value: "sixel-scrolls-right" },
         { label: KI18n.i18nc("@item", "Terminal · Confirm multiline paste"), value: "confirm-multiline-paste" },
+        { label: KI18n.i18nc("@item", "Terminal · Confirm paste containing control characters"), value: "confirm-control-code-paste" },
+        { label: KI18n.i18nc("@item", "Terminal · Confirm large paste"), value: "confirm-large-paste" },
         { label: KI18n.i18nc("@item", "Terminal · Copy selected text"), value: "copy-on-select" },
         { label: KI18n.i18nc("@item", "Terminal · Require Ctrl to open links"), value: "require-ctrl-for-links" },
         { label: KI18n.i18nc("@item", "Terminal · Allow applications to bracket paste"), value: "allow-bracketed-paste" },

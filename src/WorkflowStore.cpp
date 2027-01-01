@@ -2114,6 +2114,7 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
             QStringLiteral("command-output-capture"),QStringLiteral("show-scrollbar"),QStringLiteral("auto-hide-scrollbar"),
             QStringLiteral("visual-bell"),QStringLiteral("cursor-blink"),QStringLiteral("bold-font"),
             QStringLiteral("bold-bright-colors"),QStringLiteral("sixel-scrolls-right"),QStringLiteral("confirm-multiline-paste"),
+            QStringLiteral("confirm-control-code-paste"),QStringLiteral("confirm-large-paste"),
             QStringLiteral("copy-on-select"),QStringLiteral("require-ctrl-for-links"),QStringLiteral("program-marks"),
             QStringLiteral("command-failure-watch"),
             QStringLiteral("command-completion-watch"),QStringLiteral("monitor-activity"),QStringLiteral("monitor-silence"),

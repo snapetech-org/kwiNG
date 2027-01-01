@@ -74,7 +74,7 @@ restore the last window size instead.
 
 ## Reviewing changes
 
-- **Paste Multiple Lines?** shows the receiving terminal and the full text in pages. Use **Last** to inspect the end, **Remove trailing newlines** to omit final line breaks, or **Edit in Draft…** to review supported text without sending it. Removing final line breaks still leaves any commands separated by internal newlines.
+- **Review Paste** shows the receiving terminal and sanitized text in pages when multiline, unsafe-control-code or enabled large-paste review applies. The dialog explains which checks matched; unsafe C0/C1 controls are shown as removed. Use **Last** to inspect the end, **Remove trailing newlines** to omit final line breaks, or **Edit in Draft…** to review supported text without sending it. Removing final line breaks still leaves any commands separated by internal newlines. Per-preset settings can independently require review for control-code content and UTF-8 pastes larger than 16 KiB; large-paste confirmation is off by default.
 - **Restore Defaults** asks before resetting a page. Reducing scrollback can discard older output. If a preferences write fails, correct the configuration file permissions and choose **Retry** in Settings.
 - **Quit** checks other windows for unsaved edits. Return to the affected editor to save or discard the changes. If the last shell exits while you are editing, the window stays open for review.
 
