@@ -232,6 +232,7 @@ private Q_SLOTS:
     void rectangularSelectionOverridesMouseReporting();
     void readOnlyBlocksInputButRepliesToTerminalQueries();
     void copyOnSelectIsOptIn();
+    void copyTextToPrimarySelection();
     void shiftClickExtendsSelection_data();
     void shiftClickExtendsSelection();
     void shiftClickAfterScrolling();
@@ -1173,6 +1174,22 @@ void TerminalInputTest::copyOnSelectIsOptIn()
     select(6, 9);
     QCOMPARE(fixture.view.selectedText(), QStringLiteral("beta"));
     QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("beta"));
+}
+
+void TerminalInputTest::copyTextToPrimarySelection()
+{
+    TerminalView view;
+    auto *clipboard = QGuiApplication::clipboard();
+    const bool supported = clipboard->supportsSelection();
+    const QString prior = supported ? clipboard->text(QClipboard::Selection) : QString{};
+
+    QCOMPARE(view.copyTextToPrimarySelection(QStringLiteral("primary value")), supported);
+    if (supported) {
+        QCOMPARE(clipboard->text(QClipboard::Selection), QStringLiteral("primary value"));
+        clipboard->setText(prior, QClipboard::Selection);
+    }
+    QVERIFY(!view.copyTextToPrimarySelection({}));
+    QVERIFY(!view.copyTextToPrimarySelection(QString(1024 * 1024 + 1, QLatin1Char('x'))));
 }
 
 void TerminalInputTest::shiftClickExtendsSelection_data()

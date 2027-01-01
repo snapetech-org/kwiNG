@@ -1134,6 +1134,21 @@ bool TerminalView::copyText(const QString &text)
     return true;
 }
 
+bool TerminalView::copyTextToPrimarySelection(const QString &text)
+{
+    if (text.isEmpty() || text.size() > 1024 * 1024 || text.toUtf8().size() > 1024 * 1024) {
+        return false;
+    }
+
+    auto *clipboard = QGuiApplication::clipboard();
+    if (!clipboard || !clipboard->supportsSelection()) {
+        return false;
+    }
+
+    clipboard->setText(text, QClipboard::Selection);
+    return true;
+}
+
 void TerminalView::openLink()
 {
     if (m_hoveredLink.isValid() && !m_hoveredLink.scheme().isEmpty()) {

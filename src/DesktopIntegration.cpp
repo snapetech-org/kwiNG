@@ -718,6 +718,55 @@ bool DesktopIntegration::runQuickSelectCommand(const QString &program, const QVa
     return true;
 }
 
+bool DesktopIntegration::storeQuickSelectBuffer(const QString &name, const QString &text)
+{
+    static const QRegularExpression validName{QStringLiteral("^[A-Za-z0-9_-]{1,64}$")};
+    constexpr qsizetype maximumBuffers{16};
+    constexpr qsizetype maximumBufferCharacters{32768};
+    constexpr qsizetype maximumTotalBytes{256 * 1024};
+    if (!validName.match(name).hasMatch() || text.isEmpty() || text.size() > maximumBufferCharacters
+        || text.contains(QChar::Null)) {
+        return false;
+    }
+
+    qsizetype totalBytes{text.toUtf8().size()};
+    for (auto it = m_quickSelectBuffers.cbegin(); it != m_quickSelectBuffers.cend(); ++it) {
+        if (it.key() != name) totalBytes += it.value().toUtf8().size();
+    }
+    if ((!m_quickSelectBuffers.contains(name) && m_quickSelectBuffers.size() >= maximumBuffers)
+        || totalBytes > maximumTotalBytes) {
+        return false;
+    }
+
+    if (m_quickSelectBuffers.value(name) != text) {
+        m_quickSelectBuffers.insert(name, text);
+        Q_EMIT quickSelectBuffersChanged();
+    }
+    return true;
+}
+
+QStringList DesktopIntegration::quickSelectBufferNames() const
+{
+    QStringList names = m_quickSelectBuffers.keys();
+    std::sort(names.begin(), names.end(), [](const QString &left, const QString &right) {
+        const int comparison = QString::compare(left, right, Qt::CaseInsensitive);
+        return comparison == 0 ? left < right : comparison < 0;
+    });
+    return names;
+}
+
+QString DesktopIntegration::quickSelectBuffer(const QString &name) const
+{
+    return m_quickSelectBuffers.value(name);
+}
+
+void DesktopIntegration::clearQuickSelectBuffers()
+{
+    if (m_quickSelectBuffers.isEmpty()) return;
+    m_quickSelectBuffers.clear();
+    Q_EMIT quickSelectBuffersChanged();
+}
+
 bool DesktopIntegration::openQuickSelectFile(TerminalSession *session, const QString &text, const QString &expectedPath, const QString &editorId)
 {
     const QVariantMap review = reviewQuickSelectFile(session, text);

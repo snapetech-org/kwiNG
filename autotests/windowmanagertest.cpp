@@ -243,6 +243,7 @@ private Q_SLOTS:
     void workspaceSetCrashRecovery();
     void outputWatchCoprocessLifecycle();
     void privatePaneAutomation();
+    void quickSelectNamedBuffers();
     void attentionHistoryPrivacyAndNavigation();
     void commandDraftSnippetSearch();
     void fullWorkspaceHistorySearch();
@@ -1932,6 +1933,15 @@ void WindowManagerTest::quickSelectActionsAndTemplateValidation()
         "Search = https://search.example.test/?q={{target}}\r\nIssues = https://issues.example.test/{{target}}\r\n"))};
     QCOMPARE(windowsLineEndings.error, QuickSelectActionsError::None);
     QCOMPARE(windowsLineEndings.actions.size(), 2);
+    const auto clipboardActions{parseQuickSelectActions(QStringLiteral(
+        "Primary = clipboard:primary\nSystem = clipboard:standard\nBuild label = buffer:build-label"))};
+    QCOMPARE(clipboardActions.error, QuickSelectActionsError::None);
+    QCOMPARE(clipboardActions.actions.at(0).kind, QStringLiteral("primary"));
+    QCOMPARE(clipboardActions.actions.at(1).kind, QStringLiteral("clipboard"));
+    QCOMPARE(clipboardActions.actions.at(2).kind, QStringLiteral("buffer"));
+    QCOMPARE(clipboardActions.actions.at(2).bufferName, QStringLiteral("build-label"));
+    QCOMPARE(parseQuickSelectActions(QStringLiteral("Invalid buffer = buffer:bad/name")).error,
+             QuickSelectActionsError::InvalidBufferName);
     QCOMPARE(parseQuickSelectActions(QStringLiteral("Search = https://search.example.test/?q={{target}}\nsearch = https://other.example/?q={{target}}")).error,
              QuickSelectActionsError::DuplicateName);
     QCOMPARE(parseQuickSelectActions(QStringLiteral("-invalid = https://search.example.test/?q={{target}}\n")).error,
@@ -1951,6 +1961,49 @@ void WindowManagerTest::quickSelectActionsAndTemplateValidation()
         tooManyActions.append(QStringLiteral("Action %1 = https://search.example.test/?q={{target}}").arg(index));
     }
     QCOMPARE(parseQuickSelectActions(tooManyActions).error, QuickSelectActionsError::TooManyActions);
+}
+
+void WindowManagerTest::quickSelectNamedBuffers()
+{
+    Windows fixture;
+    auto *window = fixture.open();
+    QVERIFY(window);
+    auto *desktop = qobject_cast<DesktopIntegration *>(window->property("desktopIntegration").value<QObject *>());
+    QVERIFY(desktop);
+
+    QSignalSpy changed(desktop, &DesktopIntegration::quickSelectBuffersChanged);
+    QVERIFY(desktop->storeQuickSelectBuffer(QStringLiteral("build-label"), QStringLiteral("release candidate")));
+    QCOMPARE(desktop->quickSelectBuffer(QStringLiteral("build-label")), QStringLiteral("release candidate"));
+    QCOMPARE(desktop->quickSelectBufferNames(), QStringList{QStringLiteral("build-label")});
+    QVERIFY(desktop->storeQuickSelectBuffer(QStringLiteral("build-label"), QStringLiteral("stable")));
+    QCOMPARE(desktop->quickSelectBuffer(QStringLiteral("build-label")), QStringLiteral("stable"));
+    QCOMPARE(changed.size(), 2);
+
+    for (int index{0}; index < 15; ++index) {
+        QVERIFY(desktop->storeQuickSelectBuffer(QStringLiteral("buffer-%1").arg(index), QStringLiteral("value")));
+    }
+    QVERIFY(!desktop->storeQuickSelectBuffer(QStringLiteral("overflow"), QStringLiteral("value")));
+    QVERIFY(!desktop->storeQuickSelectBuffer(QStringLiteral("bad/name"), QStringLiteral("value")));
+    QVERIFY(!desktop->storeQuickSelectBuffer(QStringLiteral("large"), QString(32769, QLatin1Char('x'))));
+    QCOMPARE(desktop->quickSelectBufferNames().size(), 16);
+
+    desktop->clearQuickSelectBuffers();
+    QVERIFY(desktop->quickSelectBufferNames().isEmpty());
+    QVERIFY(desktop->quickSelectBuffer(QStringLiteral("build-label")).isEmpty());
+
+    const QString largestBuffer(32768, QLatin1Char('x'));
+    for (int index{0}; index < 8; ++index) {
+        QVERIFY(desktop->storeQuickSelectBuffer(QStringLiteral("large-%1").arg(index), largestBuffer));
+    }
+    QVERIFY(!desktop->storeQuickSelectBuffer(QStringLiteral("over-byte-limit"), QStringLiteral("x")));
+
+    desktop->clearQuickSelectBuffers();
+    QVERIFY(desktop->storeQuickSelectBuffer(QStringLiteral("private-check"), QStringLiteral("temporary")));
+    auto *model = fixture.manager.sessions(window);
+    QVERIFY(model);
+    QVERIFY(model->currentSession());
+    model->currentSession()->setPrivatePane(true);
+    QVERIFY(desktop->quickSelectBufferNames().isEmpty());
 }
 
 void WindowManagerTest::quickSelectHintOffsets()

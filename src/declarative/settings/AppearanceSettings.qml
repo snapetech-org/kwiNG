@@ -709,7 +709,7 @@ SettingsPage {
                     Controls.Label {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        text: KI18n.i18nc("@info", "Create up to 16 named Quick Select actions, one per line. Use Name = https://…/{{target}} for a reviewed browser action, or Name = command:PROGRAM ARGUMENT {{target}} to run a program. Command arguments are passed directly without shell expansion.")
+                        text: KI18n.i18nc("@info", "Create up to 16 named Quick Select actions, one per line. Use an HTTP(S) URL with {{target}}, command:PROGRAM ARGUMENT {{target}}, clipboard:primary, clipboard:standard, or buffer:NAME. Named buffers stay in memory and can be pasted through the normal terminal paste review. Command arguments are passed directly without shell expansion.")
                     }
 
                     Controls.TextArea {
@@ -721,7 +721,7 @@ SettingsPage {
                         Accessible.name: KI18n.i18nc("@label", "Quick Select actions")
                         Accessible.description: root.lockedSettingDescription(root.appSettings.isQuickSelectActionsImmutable)
                         text: root.appSettings.quickSelectActions
-                        placeholderText: "Issue tracker = https://issues.example/browse/{{target}}\nWeb search = https://search.example/?q={{target}}\nOpen in editor = command:code --goto {{target}}"
+                        placeholderText: "Issue tracker = https://issues.example/browse/{{target}}\nWeb search = https://search.example/?q={{target}}\nOpen in editor = command:code --goto {{target}}\nCopy to primary = clipboard:primary\nSave build label = buffer:build-label"
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.WrapAnywhere
                     }

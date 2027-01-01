@@ -405,6 +405,8 @@ public:
      * clipboardTextCopied(). Empty text and values over 1 MiB are rejected.
      */
     Q_INVOKABLE bool copyText(const QString &text);
+    /*! Copies a text to the platform primary selection when it is supported. */
+    Q_INVOKABLE bool copyTextToPrimarySelection(const QString &text);
     /*!
      * \qmlmethod bool TerminalView::selectTextHint(var hint)
      * Selects a candidate returned by quickSelectHints(). A stale revision or

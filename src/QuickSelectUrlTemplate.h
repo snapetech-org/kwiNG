@@ -30,6 +30,7 @@ struct QuickSelectActionEntry {
     QString urlTemplate;
     QString program;
     QStringList arguments;
+    QString bufferName;
 };
 
 enum class QuickSelectActionsError {
@@ -41,6 +42,7 @@ enum class QuickSelectActionsError {
     DuplicateName,
     InvalidTemplate,
     InvalidCommand,
+    InvalidBufferName,
 };
 
 struct QuickSelectActionsParseResult {
@@ -151,7 +153,36 @@ inline QuickSelectActionsParseResult parseQuickSelectActions(const QString &text
             return result;
         }
 
-        if (configuration.startsWith(QStringLiteral("command:"))) {
+        if (configuration == QLatin1String("clipboard:primary") || configuration == QLatin1String("clipboard:standard")) {
+            QuickSelectActionEntry action;
+            action.name = name;
+            action.configuration = configuration;
+            action.kind = configuration == QLatin1String("clipboard:primary") ? QStringLiteral("primary") : QStringLiteral("clipboard");
+            result.actions.append(action);
+        } else if (configuration.startsWith(QStringLiteral("buffer:"))) {
+            const QString bufferName{configuration.mid(QStringLiteral("buffer:").size())};
+            bool validName{!bufferName.isEmpty() && bufferName.size() <= 64};
+            for (const QChar character : bufferName) {
+                if (!((character >= QLatin1Char('a') && character <= QLatin1Char('z'))
+                      || (character >= QLatin1Char('A') && character <= QLatin1Char('Z'))
+                      || (character >= QLatin1Char('0') && character <= QLatin1Char('9'))
+                      || character == QLatin1Char('-') || character == QLatin1Char('_'))) {
+                    validName = false;
+                    break;
+                }
+            }
+            if (!validName) {
+                result.error = QuickSelectActionsError::InvalidBufferName;
+                result.line = index + 1;
+                return result;
+            }
+            QuickSelectActionEntry action;
+            action.name = name;
+            action.configuration = configuration;
+            action.kind = QStringLiteral("buffer");
+            action.bufferName = bufferName;
+            result.actions.append(action);
+        } else if (configuration.startsWith(QStringLiteral("command:"))) {
             const QString commandLine{configuration.mid(QStringLiteral("command:").size()).trimmed()};
             const QStringList command{QProcess::splitCommand(commandLine)};
             qsizetype placeholders{0};

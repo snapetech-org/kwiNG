@@ -35,6 +35,7 @@ class DesktopIntegration final : public QObject
     Q_PROPERTY(QString errorString READ errorString NOTIFY errorChanged)
     Q_PROPERTY(bool windowBlocked READ windowBlocked NOTIFY windowBlockedChanged)
     Q_PROPERTY(QVariantList attentionHistory READ attentionHistory NOTIFY attentionHistoryChanged)
+    Q_PROPERTY(QStringList quickSelectBufferNames READ quickSelectBufferNames NOTIFY quickSelectBuffersChanged)
     Q_PROPERTY(bool contextHelpEnabled MEMBER m_contextHelpEnabled NOTIFY contextHelpEnabledChanged)
 
 public:
@@ -72,6 +73,10 @@ public:
     [[nodiscard]] Q_INVOKABLE QUrl quickSelectUrlFromTemplate(const QString &urlTemplate, const QString &target) const;
     [[nodiscard]] Q_INVOKABLE QVariantMap quickSelectCommandFromTemplate(const QString &program, const QVariantList &arguments, const QString &target) const;
     Q_INVOKABLE bool runQuickSelectCommand(const QString &program, const QVariantList &arguments);
+    Q_INVOKABLE bool storeQuickSelectBuffer(const QString &name, const QString &text);
+    [[nodiscard]] Q_INVOKABLE QStringList quickSelectBufferNames() const;
+    [[nodiscard]] Q_INVOKABLE QString quickSelectBuffer(const QString &name) const;
+    Q_INVOKABLE void clearQuickSelectBuffers();
     [[nodiscard]] QString errorString() const;
     Q_INVOKABLE void clearError();
     [[nodiscard]] QVariantList attentionHistory() const;
@@ -83,6 +88,7 @@ Q_SIGNALS:
     void errorChanged();
     void windowBlockedChanged();
     void attentionHistoryChanged();
+    void quickSelectBuffersChanged();
     void contextHelpEnabledChanged();
     void contextHelpRequested();
     void bareAltReleased();
@@ -110,6 +116,7 @@ private:
         QDateTime created;
     };
     QList<AttentionEvent> m_attentionHistory;
+    QHash<QString, QString> m_quickSelectBuffers;
     QElapsedTimer m_lastNotification{};
     QString m_error{};
     bool m_sessionFocused;

@@ -665,19 +665,19 @@ QString TerminalSettings::quickSelectActionsError(const QString &actions) const
     case QuickSelectActionsError::None:
         return {};
     case QuickSelectActionsError::TooLong:
-        error = i18n("Quick Select URL actions must fit within 32,768 characters.");
+        error = i18n("Quick Select actions must fit within 32,768 characters.");
         break;
     case QuickSelectActionsError::TooManyActions:
-        error = i18n("Configure at most 16 Quick Select URL actions.");
+        error = i18n("Configure at most 16 Quick Select actions.");
         break;
     case QuickSelectActionsError::InvalidLine:
-        error = i18n("Use one action per line, such as Name = https://example.test/?q={{target}} or Name = command:PROGRAM ARGUMENT {{target}}.");
+        error = i18n("Use one action per line, such as Name = https://example.test/?q={{target}}, Name = command:PROGRAM ARGUMENT {{target}}, Name = clipboard:primary, or Name = buffer:NAME.");
         break;
     case QuickSelectActionsError::InvalidName:
         error = i18n("Action names must start with a letter or number and use only letters, numbers, spaces, hyphens or underscores (maximum 64 characters).");
         break;
     case QuickSelectActionsError::DuplicateName:
-        error = i18n("Quick Select URL action names must be unique, ignoring letter case.");
+        error = i18n("Quick Select action names must be unique, ignoring letter case.");
         break;
     case QuickSelectActionsError::InvalidTemplate:
         error = quickSelectUrlTemplateError(parsed.invalidTemplate);
@@ -687,6 +687,9 @@ QString TerminalSettings::quickSelectActionsError(const QString &actions) const
         break;
     case QuickSelectActionsError::InvalidCommand:
         error = i18n("Command actions must name a program and include {{target}} in exactly one argument. kwiNG passes arguments directly without invoking a shell.");
+        break;
+    case QuickSelectActionsError::InvalidBufferName:
+        error = i18n("Buffer names must use 1 to 64 ASCII letters, numbers, hyphens or underscores.");
         break;
     }
     return i18n("Line %1: %2", parsed.line, error);
@@ -707,7 +710,8 @@ QVariantList TerminalSettings::parseQuickSelectActions(const QString &actions) c
                                   {QStringLiteral("kind"), action.kind},
                                   {QStringLiteral("urlTemplate"), action.urlTemplate},
                                   {QStringLiteral("program"), action.program},
-                                  {QStringLiteral("arguments"), action.arguments}});
+                                  {QStringLiteral("arguments"), action.arguments},
+                                  {QStringLiteral("bufferName"), action.bufferName}});
     }
     return result;
 }
