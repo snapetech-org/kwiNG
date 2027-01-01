@@ -70,8 +70,11 @@ public:
     Q_INVOKABLE void openCurrentDirectory(Kwi::TerminalSession *session);
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewQuickSelectFile(Kwi::TerminalSession *session, const QString &text) const;
     Q_INVOKABLE bool openQuickSelectFile(Kwi::TerminalSession *session, const QString &text, const QString &expectedPath, const QString &editorId);
-    [[nodiscard]] Q_INVOKABLE QUrl quickSelectUrlFromTemplate(const QString &urlTemplate, const QString &target) const;
-    [[nodiscard]] Q_INVOKABLE QVariantMap quickSelectCommandFromTemplate(const QString &program, const QVariantList &arguments, const QString &target) const;
+    [[nodiscard]] Q_INVOKABLE QUrl quickSelectUrlFromTemplate(const QString &urlTemplate, const QString &target, const QVariantMap &captures) const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap quickSelectCommandFromTemplate(const QString &program,
+                                                                          const QVariantList &arguments,
+                                                                          const QString &target,
+                                                                          const QVariantMap &captures) const;
     Q_INVOKABLE bool runQuickSelectCommand(const QString &program, const QVariantList &arguments);
     Q_INVOKABLE bool storeQuickSelectBuffer(const QString &name, const QString &text);
     [[nodiscard]] Q_INVOKABLE QStringList quickSelectBufferNames() const;

@@ -1905,6 +1905,16 @@ void WindowManagerTest::quickSelectActionsAndTemplateValidation()
     QVERIFY(!resolveQuickSelectUrlTemplate(urlTemplate, {}).isValid());
     QVERIFY(!resolveQuickSelectUrlTemplate(urlTemplate, QString(4097, QLatin1Char('x'))).isValid());
     QVERIFY(!resolveQuickSelectUrlTemplate(urlTemplate, QStringLiteral("bad") + QChar::Null + QStringLiteral("target")).isValid());
+    const QVariantMap captures{{QStringLiteral("owner"), QStringLiteral("alice & bob")}, {QStringLiteral("issue"), QStringLiteral("BUG-27")}};
+    const QString captureUrlTemplate{QStringLiteral("https://issues.example.test/{{group:owner}}/{{target}}?id={{group:issue}}")};
+    QCOMPARE(validateQuickSelectUrlTemplate(captureUrlTemplate), QuickSelectUrlTemplateError::None);
+    QCOMPARE(resolveQuickSelectUrlTemplate(captureUrlTemplate, QStringLiteral("BUG-27"), captures).toString(QUrl::FullyEncoded),
+             QStringLiteral("https://issues.example.test/alice%20%26%20bob/BUG-27?id=BUG-27"));
+    QVERIFY(!resolveQuickSelectUrlTemplate(QStringLiteral("https://issues.example.test/{{target}}/{{group:missing}}"),
+                                           QStringLiteral("BUG-27"), captures).isValid());
+    QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("https://{{group:owner}}.example.test/{{target}}")), QuickSelectUrlTemplateError::TargetInHost);
+    QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("https://issues.example.test/{{group:bad-name}}/{{target}}")),
+             QuickSelectUrlTemplateError::InvalidPlaceholder);
 
     QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("https://search.example.test/?q=none")), QuickSelectUrlTemplateError::MissingTarget);
     QCOMPARE(validateQuickSelectUrlTemplate(QStringLiteral("https://search.example.test/?a={{target}}&b={{target}}")),
@@ -1930,6 +1940,27 @@ void WindowManagerTest::quickSelectActionsAndTemplateValidation()
     QVERIFY(command.valid);
     QCOMPARE(command.program, QStringLiteral("code"));
     QCOMPARE(command.arguments, QStringList({QStringLiteral("--goto"), QStringLiteral("src/a file.cpp:11")}));
+    const auto captureActions{parseQuickSelectActions(QStringLiteral(
+        "Owner issue = command:issue-tool show {{target}} --owner {{group:owner}} --id {{group:issue}}\n"
+        "Owner URL = https://issues.example.test/{{target}}?owner={{group:owner}}"))};
+    QCOMPARE(captureActions.error, QuickSelectActionsError::None);
+    QCOMPARE(captureActions.actions.size(), 2);
+    const auto captureCommand{resolveQuickSelectCommand(captureActions.actions.first().program,
+                                                        captureActions.actions.first().arguments,
+                                                        QStringLiteral("BUG-27"),
+                                                        captures)};
+    QVERIFY(captureCommand.valid);
+    QCOMPARE(captureCommand.arguments,
+             QStringList({QStringLiteral("show"), QStringLiteral("BUG-27"), QStringLiteral("--owner"), QStringLiteral("alice & bob"),
+                          QStringLiteral("--id"), QStringLiteral("BUG-27")}));
+    QVERIFY(!resolveQuickSelectCommand(QStringLiteral("issue-tool"),
+                                       {QStringLiteral("show"), QStringLiteral("{{target}}"), QStringLiteral("--owner"), QStringLiteral("{{group:missing}}")},
+                                       QStringLiteral("BUG-27"), captures)
+                 .valid);
+    QVERIFY(!resolveQuickSelectCommand(QStringLiteral("issue-tool"),
+                                       {QStringLiteral("show"), QStringLiteral("{{target}}"), QStringLiteral("--owner"), QStringLiteral("{{group:owner}}")},
+                                       QStringLiteral("BUG-27"), QVariantMap{{QStringLiteral("owner"), QString(9000, QLatin1Char('x'))}})
+                 .valid);
     const auto windowsLineEndings{parseQuickSelectActions(QStringLiteral(
         "Search = https://search.example.test/?q={{target}}\r\nIssues = https://issues.example.test/{{target}}\r\n"))};
     QCOMPARE(windowsLineEndings.error, QuickSelectActionsError::None);
@@ -2023,6 +2054,21 @@ void WindowManagerTest::quickSelectMultiActionSummary()
                                       Q_ARG(QVariant, QVariant::fromValue(commandAction))));
     QVERIFY(summary.contains(QStringLiteral("Run without a shell")));
     QVERIFY(summary.contains(QStringLiteral("[\"git\",\"show\",\"two words; $(still data)\"]")));
+
+    const QVariantMap matchEntry{{QStringLiteral("text"), QStringLiteral("BUG-27")},
+                                 {QStringLiteral("captures"), QVariantMap{{QStringLiteral("owner"), QStringLiteral("alice & bob")}}}};
+    const QVariantMap captureAction{{QStringLiteral("name"), QStringLiteral("Issue owner")},
+                                    {QStringLiteral("kind"), QStringLiteral("command")},
+                                    {QStringLiteral("configuration"), QStringLiteral("command:issue-tool show {{target}} --owner {{group:owner}}")},
+                                    {QStringLiteral("program"), QStringLiteral("issue-tool")},
+                                    {QStringLiteral("arguments"), QStringList{QStringLiteral("show"), QStringLiteral("{{target}}"), QStringLiteral("--owner"),
+                                                                                QStringLiteral("{{group:owner}}")}}};
+    QVariant resolvedAction;
+    QVERIFY(QMetaObject::invokeMethod(window, "resolveQuickSelectAction", Q_RETURN_ARG(QVariant, resolvedAction),
+                                      Q_ARG(QVariant, QVariant::fromValue(matchEntry)), Q_ARG(QVariant, QVariant::fromValue(captureAction))));
+    const QVariantMap resolved{resolvedAction.toMap()};
+    QCOMPARE(resolved.value(QStringLiteral("arguments")).toStringList(),
+             QStringList({QStringLiteral("show"), QStringLiteral("BUG-27"), QStringLiteral("--owner"), QStringLiteral("alice & bob")}));
 
     const QVariantMap bufferAction{
         {QStringLiteral("kind"), QStringLiteral("buffer")},

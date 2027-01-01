@@ -679,19 +679,22 @@ QVariantMap DesktopIntegration::reviewQuickSelectFile(TerminalSession *session, 
             {QStringLiteral("editors"), editors}};
 }
 
-QUrl DesktopIntegration::quickSelectUrlFromTemplate(const QString &urlTemplate, const QString &target) const
+QUrl DesktopIntegration::quickSelectUrlFromTemplate(const QString &urlTemplate, const QString &target, const QVariantMap &captures) const
 {
-    return resolveQuickSelectUrlTemplate(urlTemplate, target);
+    return resolveQuickSelectUrlTemplate(urlTemplate, target, captures);
 }
 
-QVariantMap DesktopIntegration::quickSelectCommandFromTemplate(const QString &program, const QVariantList &arguments, const QString &target) const
+QVariantMap DesktopIntegration::quickSelectCommandFromTemplate(const QString &program,
+                                                               const QVariantList &arguments,
+                                                               const QString &target,
+                                                               const QVariantMap &captures) const
 {
     QStringList stringArguments;
     stringArguments.reserve(arguments.size());
     for (const QVariant &argument : arguments) {
         stringArguments.append(argument.toString());
     }
-    const auto invocation = resolveQuickSelectCommand(program, stringArguments, target);
+    const auto invocation = resolveQuickSelectCommand(program, stringArguments, target, captures);
     return invocation.valid ? QVariantMap{{QStringLiteral("program"), invocation.program}, {QStringLiteral("arguments"), invocation.arguments}} : QVariantMap{};
 }
 

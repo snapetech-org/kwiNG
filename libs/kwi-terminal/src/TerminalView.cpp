@@ -1371,6 +1371,7 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
         QString text;
         int patternIndex{0};
         QUrl destination;
+        QVariantMap captures;
     };
 
     static const QRegularExpression urlPattern{
@@ -1539,8 +1540,27 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
                     const bool overlaps = std::any_of(matches.cbegin(), matches.cend(), [start, length](const Match &other) {
                         return start < other.start + other.length && other.start < start + length;
                     });
-                    if (!overlaps) {
-                        matches.append({start, length, QStringLiteral("custom"), text, patternIndex});
+                    QVariantMap captures;
+                    const QStringList captureNames{pattern.namedCaptureGroups()};
+                    bool capturesValid{captureNames.size() <= 17}; // QRegularExpression includes the empty group-zero name.
+                    qsizetype captureBytes{0};
+                    for (qsizetype captureIndex{1}; capturesValid && captureIndex < captureNames.size(); ++captureIndex) {
+                        const QString &captureName{captureNames.at(captureIndex)};
+                        if (captureName.isEmpty()) {
+                            continue;
+                        }
+                        const QString capture{match.captured(captureName)};
+                        captureBytes += capture.toUtf8().size();
+                        if (capture.contains(QChar::Null) || capture.size() > 4096 || captureBytes > 8192) {
+                            capturesValid = false;
+                            break;
+                        }
+                        captures.insert(captureName, capture);
+                    }
+                    if (!overlaps && capturesValid) {
+                        Match custom{start, length, QStringLiteral("custom"), text, patternIndex};
+                        custom.captures = std::move(captures);
+                        matches.append(std::move(custom));
                     }
                 }
             }
@@ -1568,6 +1588,9 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
             };
             if (match.patternIndex > 0) {
                 hint.insert(QStringLiteral("patternIndex"), match.patternIndex);
+            }
+            if (!match.captures.isEmpty()) {
+                hint.insert(QStringLiteral("captures"), match.captures);
             }
 
             if (!match.destination.isEmpty()) {

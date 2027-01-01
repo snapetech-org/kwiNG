@@ -246,10 +246,10 @@ void TerminalLinksTest::quickSelectNamedRegexTargets()
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     QVERIFY(QQuickTest::qWaitForPolish(&view));
 
-    session.feed("record=BUG-READY empty= fallback-name");
+    session.feed("record=BUG-READY owner=alice empty= fallback-name");
     QVERIFY(QQuickTest::qWaitForPolish(&view));
 
-    const QString patterns{QStringLiteral("record=(?<target>[A-Z]+-[A-Z]+)\nempty=(?<target>)\nfallback-[a-z]+")};
+    const QString patterns{QStringLiteral("record=(?<target>[A-Z]+-[A-Z]+) owner=(?<owner>[a-z]+)\nempty=(?<target>)\nfallback-[a-z]+")};
     const auto hints = view.quickSelectHints(false, patterns);
     QStringList targets;
     QVariantMap selectedTarget;
@@ -264,6 +264,9 @@ void TerminalLinksTest::quickSelectNamedRegexTargets()
     }
 
     QCOMPARE(targets, (QStringList{QStringLiteral("BUG-READY"), QStringLiteral("fallback-name")}));
+    const QVariantMap captures{selectedTarget.value(QStringLiteral("captures")).toMap()};
+    QCOMPARE(captures.value(QStringLiteral("target")).toString(), QStringLiteral("BUG-READY"));
+    QCOMPARE(captures.value(QStringLiteral("owner")).toString(), QStringLiteral("alice"));
     QVERIFY(view.selectTextHint(selectedTarget));
     QCOMPARE(view.selectedText(), QStringLiteral("BUG-READY"));
 }

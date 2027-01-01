@@ -7,7 +7,10 @@
 #include <QProcess>
 #include <QString>
 #include <QStringList>
+#include <QVariantMap>
 #include <QUrl>
+
+#include <algorithm>
 
 namespace Kwi
 {
@@ -21,7 +24,77 @@ enum class QuickSelectUrlTemplateError {
     UnsupportedScheme,
     Credentials,
     TargetInHost,
+    InvalidPlaceholder,
 };
+
+inline bool isQuickSelectCaptureName(const QString &name)
+{
+    const auto isAsciiLetter = [](QChar character) {
+        return (character >= QLatin1Char('a') && character <= QLatin1Char('z'))
+            || (character >= QLatin1Char('A') && character <= QLatin1Char('Z'));
+    };
+    if (name.isEmpty() || name.size() > 64 || !(isAsciiLetter(name.front()) || name.front() == QLatin1Char('_'))) {
+        return false;
+    }
+    return std::all_of(name.cbegin(), name.cend(), [isAsciiLetter](QChar character) {
+        return isAsciiLetter(character) || (character >= QLatin1Char('0') && character <= QLatin1Char('9')) || character == QLatin1Char('_');
+    });
+}
+
+inline QString expandQuickSelectTemplate(const QString &text,
+                                         const QString &target,
+                                         const QVariantMap &captures,
+                                         bool percentEncode,
+                                         qsizetype maximumBytes,
+                                         bool *valid)
+{
+    if (valid) {
+        *valid = false;
+    }
+    QString result;
+    result.reserve(qMin(text.size() + target.size(), maximumBytes));
+    qsizetype position{0};
+    while (position < text.size()) {
+        const qsizetype start{text.indexOf(QStringLiteral("{{"), position)};
+        if (start < 0) {
+            if (text.indexOf(QStringLiteral("}}"), position) >= 0) {
+                return {};
+            }
+            result += text.mid(position);
+            break;
+        }
+        result += text.mid(position, start - position);
+        const qsizetype end{text.indexOf(QStringLiteral("}}"), start + 2)};
+        if (end < 0) {
+            return {};
+        }
+        const QString placeholder{text.mid(start + 2, end - start - 2)};
+        QString value;
+        if (placeholder == QLatin1String("target")) {
+            value = target;
+        } else if (placeholder.startsWith(QLatin1String("group:"))) {
+            const QString name{placeholder.mid(QStringLiteral("group:").size())};
+            if (!isQuickSelectCaptureName(name) || !captures.contains(name)) {
+                return {};
+            }
+            value = captures.value(name).toString();
+        } else {
+            return {};
+        }
+        if (value.contains(QChar::Null)) {
+            return {};
+        }
+        result += percentEncode ? QString::fromLatin1(QUrl::toPercentEncoding(value)) : value;
+        if (result.toUtf8().size() > maximumBytes) {
+            return {};
+        }
+        position = end + 2;
+    }
+    if (valid) {
+        *valid = result.toUtf8().size() <= maximumBytes;
+    }
+    return result;
+}
 
 struct QuickSelectActionEntry {
     QString name;
@@ -55,23 +128,47 @@ struct QuickSelectActionsParseResult {
 
 inline QuickSelectUrlTemplateError validateQuickSelectUrlTemplate(const QString &urlTemplate)
 {
-    static const QString placeholder{QStringLiteral("{{target}}")};
     if (urlTemplate.isEmpty()) {
         return QuickSelectUrlTemplateError::Empty;
     }
     if (urlTemplate.size() > 2048) {
         return QuickSelectUrlTemplateError::TooLong;
     }
-    const qsizetype placeholderIndex{urlTemplate.indexOf(placeholder)};
-    if (placeholderIndex < 0) {
+    qsizetype targetCount{0};
+    qsizetype position{0};
+    QVariantMap sampleCaptures;
+    while ((position = urlTemplate.indexOf(QStringLiteral("{{"), position)) >= 0) {
+        const qsizetype end{urlTemplate.indexOf(QStringLiteral("}}"), position + 2)};
+        if (end < 0) {
+            return QuickSelectUrlTemplateError::InvalidPlaceholder;
+        }
+        const QString name{urlTemplate.mid(position + 2, end - position - 2)};
+        if (name == QLatin1String("target")) {
+            ++targetCount;
+        } else if (!name.startsWith(QLatin1String("group:"))
+                   || !isQuickSelectCaptureName(name.mid(QStringLiteral("group:").size()))) {
+            return QuickSelectUrlTemplateError::InvalidPlaceholder;
+        } else {
+            sampleCaptures.insert(name.mid(QStringLiteral("group:").size()), QStringLiteral("capture-value"));
+        }
+        position = end + 2;
+    }
+    if (urlTemplate.indexOf(QStringLiteral("}}"), position) >= 0) {
+        return QuickSelectUrlTemplateError::InvalidPlaceholder;
+    }
+    if (targetCount == 0) {
         return QuickSelectUrlTemplateError::MissingTarget;
     }
-    if (urlTemplate.indexOf(placeholder, placeholderIndex + placeholder.size()) >= 0) {
+    if (targetCount > 1) {
         return QuickSelectUrlTemplateError::MultipleTargets;
     }
 
-    QString sample{urlTemplate};
-    sample.replace(placeholder, QStringLiteral("kwing-target"));
+    QString sample;
+    bool sampleValid{false};
+    sample = expandQuickSelectTemplate(urlTemplate, QStringLiteral("kwing-target"), sampleCaptures, true, 8192, &sampleValid);
+    if (!sampleValid) {
+        return QuickSelectUrlTemplateError::InvalidUrl;
+    }
     const QUrl url{sample, QUrl::StrictMode};
     if (!url.isValid() || url.host().isEmpty()) {
         return QuickSelectUrlTemplateError::InvalidUrl;
@@ -96,8 +193,15 @@ inline QuickSelectUrlTemplateError validateQuickSelectUrlTemplate(const QString 
     if (!url.userInfo().isEmpty() || hasAuthorityUserInfo) {
         return QuickSelectUrlTemplateError::Credentials;
     }
-    if (placeholderIndex >= authorityStart && placeholderIndex < authorityEnd) {
-        return QuickSelectUrlTemplateError::TargetInHost;
+    for (qsizetype offset{urlTemplate.indexOf(QStringLiteral("{{"))}; offset >= 0;
+         offset = urlTemplate.indexOf(QStringLiteral("{{"), offset + 2)) {
+        const qsizetype end{urlTemplate.indexOf(QStringLiteral("}}"), offset + 2)};
+        if (offset >= authorityStart && offset < authorityEnd) {
+            return QuickSelectUrlTemplateError::TargetInHost;
+        }
+        if (end < 0) {
+            break;
+        }
     }
     return QuickSelectUrlTemplateError::None;
 }
@@ -188,13 +292,28 @@ inline QuickSelectActionsParseResult parseQuickSelectActions(const QString &text
             qsizetype placeholders{0};
             for (const QString &argument : command) {
                 qsizetype offset{0};
-                while ((offset = argument.indexOf(QStringLiteral("{{target}}"), offset)) >= 0) {
-                    ++placeholders;
-                    offset += QStringLiteral("{{target}}").size();
+                while ((offset = argument.indexOf(QStringLiteral("{{"), offset)) >= 0) {
+                    const qsizetype end{argument.indexOf(QStringLiteral("}}"), offset + 2)};
+                    if (end < 0) {
+                        placeholders = -100;
+                        break;
+                    }
+                    const QString name{argument.mid(offset + 2, end - offset - 2)};
+                    if (name == QLatin1String("target")) {
+                        ++placeholders;
+                    } else if (!name.startsWith(QLatin1String("group:"))
+                               || !isQuickSelectCaptureName(name.mid(QStringLiteral("group:").size()))) {
+                        placeholders = -100;
+                        break;
+                    }
+                    offset = end + 2;
+                }
+                if (argument.indexOf(QStringLiteral("}}"), offset) >= 0) {
+                    placeholders = -100;
                 }
             }
             if (commandLine.isEmpty() || commandLine.size() > 2048 || command.isEmpty() || command.front().isEmpty()
-                || command.front().contains(QStringLiteral("{{target}}")) || placeholders != 1 || command.size() > 65
+                || command.front().contains(QStringLiteral("{{")) || placeholders != 1 || command.size() > 65
                 || commandLine.contains(QChar::Null)) {
                 result.error = QuickSelectActionsError::InvalidCommand;
                 result.line = index + 1;
@@ -234,37 +353,56 @@ struct QuickSelectCommandInvocation {
     bool valid{false};
 };
 
-inline QuickSelectCommandInvocation resolveQuickSelectCommand(const QString &program, const QStringList &arguments, const QString &target)
+inline QuickSelectCommandInvocation resolveQuickSelectCommand(const QString &program,
+                                                              const QStringList &arguments,
+                                                              const QString &target,
+                                                              const QVariantMap &captures = {})
 {
-    static const QString placeholder{QStringLiteral("{{target}}")};
-    if (program.isEmpty() || program.contains(QChar::Null) || arguments.size() > 64 || target.isEmpty() || target.size() > 4096
+    if (program.isEmpty() || program.contains(QChar::Null) || program.contains(QStringLiteral("{{")) || program.contains(QStringLiteral("}}"))
+        || arguments.size() > 64 || target.isEmpty() || target.size() > 4096
         || target.contains(QChar::Null)) {
         return {};
     }
     QuickSelectCommandInvocation invocation;
     invocation.program = program;
     qsizetype placeholders{0};
+    qsizetype expandedBytes{program.toUtf8().size()};
     for (const QString &argument : arguments) {
         qsizetype offset{0};
-        while ((offset = argument.indexOf(placeholder, offset)) >= 0) {
-            ++placeholders;
-            offset += placeholder.size();
+        while ((offset = argument.indexOf(QStringLiteral("{{"), offset)) >= 0) {
+            const qsizetype end{argument.indexOf(QStringLiteral("}}"), offset + 2)};
+            if (end < 0) {
+                return {};
+            }
+            if (argument.mid(offset + 2, end - offset - 2) == QLatin1String("target")) {
+                ++placeholders;
+            }
+            offset = end + 2;
         }
-        invocation.arguments.append(QString{argument}.replace(placeholder, target));
+        bool valid{false};
+        const QString expanded{expandQuickSelectTemplate(argument, target, captures, false, 8192, &valid)};
+        expandedBytes += expanded.toUtf8().size();
+        if (!valid || expanded.size() > 4096 || expandedBytes > 8192) {
+            return {};
+        }
+        invocation.arguments.append(expanded);
     }
     invocation.valid = placeholders == 1 && invocation.arguments.size() == arguments.size();
     return invocation.valid ? invocation : QuickSelectCommandInvocation{};
 }
 
-inline QUrl resolveQuickSelectUrlTemplate(const QString &urlTemplate, const QString &target)
+inline QUrl resolveQuickSelectUrlTemplate(const QString &urlTemplate, const QString &target, const QVariantMap &captures = {})
 {
     if (validateQuickSelectUrlTemplate(urlTemplate) != QuickSelectUrlTemplateError::None || target.isEmpty() || target.size() > 4096
         || target.contains(QChar::Null)) {
         return {};
     }
 
-    QString resolved{urlTemplate};
-    resolved.replace(QStringLiteral("{{target}}"), QString::fromLatin1(QUrl::toPercentEncoding(target)));
+    bool expanded{false};
+    const QString resolved{expandQuickSelectTemplate(urlTemplate, target, captures, true, 8192, &expanded)};
+    if (!expanded) {
+        return {};
+    }
     const QUrl url{resolved, QUrl::StrictMode};
     return url.isValid() && !url.host().isEmpty() && (url.scheme() == QLatin1String("http") || url.scheme() == QLatin1String("https"))
         && url.userInfo().isEmpty()

@@ -296,6 +296,8 @@ void TerminalSettingsTest::quickSelectActionsPersistValidateAndMigrate()
     TerminalSettings settings;
     QCOMPARE(settings.quickSelectActions(), QString{});
     QVERIFY(settings.quickSelectActionsError(QStringLiteral("Search = https://search.example/?q={{target}}")).isEmpty());
+    QVERIFY(settings.quickSelectActionsError(QStringLiteral("Issue = https://issues.example/{{target}}?owner={{group:owner}}")).isEmpty());
+    QVERIFY(!settings.quickSelectActionsError(QStringLiteral("Issue = https://issues.example/{{target}}?owner={{group:bad-name}}")).isEmpty());
     QVERIFY(!settings.quickSelectActionsError(QStringLiteral("Search = https://user:pass@example.test/?q={{target}}")).isEmpty());
     QVERIFY(!settings.quickSelectActionsError(QString(32769, QLatin1Char('x'))).isEmpty());
 

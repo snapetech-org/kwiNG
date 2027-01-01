@@ -399,6 +399,19 @@ Kirigami.AbstractApplicationWindow {
         dialog.open();
     }
 
+    function quickSelectEntryIsCurrent(entry): bool {
+        if (!root.terminal || !root.terminal.selectTextHint(entry)) return false;
+        if (entry.kind !== "custom") return true;
+
+        const currentMatches = root.terminal.quickSelectHints(false, root.appSettings.quickSelectPatterns);
+        return currentMatches.some(match => match.kind === "custom"
+            && match.patternIndex === entry.patternIndex
+            && match.text === entry.text
+            && match.startColumn === entry.startColumn && match.startRow === entry.startRow
+            && match.endColumn === entry.endColumn && match.endRow === entry.endRow
+            && JSON.stringify(match.captures ?? {}) === JSON.stringify(entry.captures ?? {}));
+    }
+
     function quickSelectKindMatches(entry: var, kind: string): bool {
         return kind === "all" || entry.kind === kind;
     }
@@ -464,7 +477,7 @@ Kirigami.AbstractApplicationWindow {
         const targetSession = dialog.targetSession;
         dialog.close();
 
-        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+        if (targetSession !== root.currentSession || !root.quickSelectEntryIsCurrent(entry)) {
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
             return;
         }
@@ -486,7 +499,7 @@ Kirigami.AbstractApplicationWindow {
         const targetSession = dialog.targetSession;
         dialog.close();
 
-        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+        if (targetSession !== root.currentSession || !root.quickSelectEntryIsCurrent(entry)) {
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
             return;
         }
@@ -502,7 +515,7 @@ Kirigami.AbstractApplicationWindow {
         const targetSession = dialog.targetSession;
         dialog.close();
 
-        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+        if (targetSession !== root.currentSession || !root.quickSelectEntryIsCurrent(entry)) {
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
             return;
         }
@@ -526,7 +539,7 @@ Kirigami.AbstractApplicationWindow {
     function reviewQuickSelectFile(entry): void {
         const quickSelectDialog = quickSelectLoader.dialog as QuickSelectDialog;
         const targetSession = quickSelectDialog.targetSession;
-        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+        if (targetSession !== root.currentSession || !root.quickSelectEntryIsCurrent(entry)) {
             quickSelectDialog.close();
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
             return;
@@ -562,7 +575,7 @@ Kirigami.AbstractApplicationWindow {
     function reviewQuickSelectAction(entry, actionIndex: int): void {
         const quickSelectDialog = quickSelectLoader.dialog as QuickSelectDialog;
         const targetSession = quickSelectDialog.targetSession;
-        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+        if (targetSession !== root.currentSession || !root.quickSelectEntryIsCurrent(entry)) {
             quickSelectDialog.close();
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
             return;
@@ -579,8 +592,8 @@ Kirigami.AbstractApplicationWindow {
             root.showPassiveNotification(KI18n.i18nc("@info", "Named Quick Select buffers are unavailable in private or privileged panes."));
             return;
         }
-        const targetUrl = action.kind === "url" ? root.desktopIntegration.quickSelectUrlFromTemplate(action.urlTemplate, entry.text) : null;
-        const targetCommand = action.kind === "command" ? root.desktopIntegration.quickSelectCommandFromTemplate(action.program, action.arguments, entry.text) : null;
+        const targetUrl = action.kind === "url" ? root.desktopIntegration.quickSelectUrlFromTemplate(action.urlTemplate, entry.text, entry.captures ?? {}) : null;
+        const targetCommand = action.kind === "command" ? root.desktopIntegration.quickSelectCommandFromTemplate(action.program, action.arguments, entry.text, entry.captures ?? {}) : null;
         if ((action.kind === "url" && (!targetUrl || targetUrl.toString().length === 0))
             || (action.kind === "command" && (!targetCommand || !targetCommand.program || targetCommand.arguments.length === 0))
             || (action.kind === "buffer" && !action.bufferName)) {
@@ -605,9 +618,9 @@ Kirigami.AbstractApplicationWindow {
 
     function resolveQuickSelectAction(entry, action): var {
         const targetUrl = action.kind === "url"
-            ? root.desktopIntegration.quickSelectUrlFromTemplate(action.urlTemplate, entry.text) : null;
+            ? root.desktopIntegration.quickSelectUrlFromTemplate(action.urlTemplate, entry.text, entry.captures ?? {}) : null;
         const targetCommand = action.kind === "command"
-            ? root.desktopIntegration.quickSelectCommandFromTemplate(action.program, action.arguments, entry.text) : null;
+            ? root.desktopIntegration.quickSelectCommandFromTemplate(action.program, action.arguments, entry.text, entry.captures ?? {}) : null;
         if ((action.kind === "url" && (!targetUrl || targetUrl.toString().length === 0))
             || (action.kind === "command" && (!targetCommand || !targetCommand.program || targetCommand.arguments.length === 0)))
             return null;
@@ -640,7 +653,7 @@ Kirigami.AbstractApplicationWindow {
     function reviewQuickSelectActions(entry): void {
         const quickSelectDialog = quickSelectLoader.dialog as QuickSelectDialog;
         const targetSession = quickSelectDialog.targetSession;
-        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+        if (targetSession !== root.currentSession || !root.quickSelectEntryIsCurrent(entry)) {
             quickSelectDialog.close();
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
             return;
@@ -672,7 +685,7 @@ Kirigami.AbstractApplicationWindow {
     function runQuickSelectActions(dialog): void {
         const targetSession = dialog.targetSession;
         const entry = dialog.entry;
-        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+        if (targetSession !== root.currentSession || !root.quickSelectEntryIsCurrent(entry)) {
             dialog.reject();
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Review the Quick Select actions again."));
             return;
@@ -710,7 +723,7 @@ Kirigami.AbstractApplicationWindow {
         for (const action of selected) {
             let succeeded = true;
             if (action.kind === "url") {
-                const targetUrl = root.desktopIntegration.quickSelectUrlFromTemplate(action.configuration, entry.text);
+                const targetUrl = root.desktopIntegration.quickSelectUrlFromTemplate(action.configuration, entry.text, entry.captures ?? {});
                 root.desktopIntegration.openUrl(targetUrl);
             } else if (action.kind === "command") {
                 succeeded = root.desktopIntegration.runQuickSelectCommand(action.program, action.arguments);
@@ -754,7 +767,7 @@ Kirigami.AbstractApplicationWindow {
     function openQuickSelectAction(dialog): void {
         const targetSession = dialog.targetSession;
         const entry = dialog.entry;
-        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+        if (targetSession !== root.currentSession || !root.quickSelectEntryIsCurrent(entry)) {
             dialog.close();
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Review the Quick Select action again."));
             return;
@@ -770,9 +783,9 @@ Kirigami.AbstractApplicationWindow {
             && action.configuration === dialog.actionConfiguration);
         const actionIsCurrent = configuredAction !== undefined;
         const targetUrl = actionIsCurrent && dialog.actionKind === "url"
-            ? root.desktopIntegration.quickSelectUrlFromTemplate(dialog.actionConfiguration, entry.text) : null;
+            ? root.desktopIntegration.quickSelectUrlFromTemplate(dialog.actionConfiguration, entry.text, entry.captures ?? {}) : null;
         const targetCommand = actionIsCurrent && dialog.actionKind === "command"
-            ? root.desktopIntegration.quickSelectCommandFromTemplate(configuredAction.program, configuredAction.arguments, entry.text) : null;
+            ? root.desktopIntegration.quickSelectCommandFromTemplate(configuredAction.program, configuredAction.arguments, entry.text, entry.captures ?? {}) : null;
         const targetBufferName = actionIsCurrent && dialog.actionKind === "buffer" ? configuredAction.bufferName : "";
         const urlIsCurrent = dialog.actionKind === "url" && targetUrl && targetUrl.toString() === dialog.targetUrl?.toString();
         const commandIsCurrent = dialog.actionKind === "command" && targetCommand && targetCommand.program === dialog.program

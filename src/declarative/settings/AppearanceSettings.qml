@@ -660,7 +660,7 @@ SettingsPage {
                     Controls.Label {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        text: KI18n.i18nc("@info", "Add up to 16 regular expressions, one per line, each at most 128 characters, with 4096 characters total. Name a target capture group to select only that part; otherwise the full match becomes a Quick Select target.")
+                        text: KI18n.i18nc("@info", "Add up to 16 regular expressions, one per line, each at most 128 characters, with 4096 characters total. Name a target capture group to select only that part; other named groups can fill reviewed actions. Captures are limited to 16 groups and 8 KiB per match; matches over those limits are omitted. Without a target group, the full match becomes a Quick Select target.")
                     }
 
                     Controls.TextArea {
@@ -709,7 +709,7 @@ SettingsPage {
                     Controls.Label {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        text: KI18n.i18nc("@info", "Create up to 16 named Quick Select actions, one per line. Use an HTTP(S) URL with {{target}}, command:PROGRAM ARGUMENT {{target}}, clipboard:primary, clipboard:standard, or buffer:NAME. Select Use Multiple Actions to review and run several destinations for one target in settings order. Named buffers stay in memory and can be pasted through the normal terminal paste review. Command arguments are passed directly without shell expansion.")
+                        text: KI18n.i18nc("@info", "Create up to 16 named Quick Select actions, one per line. Use an HTTP(S) URL with {{target}}, command:PROGRAM ARGUMENT {{target}}, clipboard:primary, clipboard:standard, or buffer:NAME. Custom regex actions may also use {{group:name}} for a named capture. Select Use Multiple Actions to review and run several destinations for one target in settings order. Named buffers stay in memory and can be pasted through the normal terminal paste review. Command arguments are passed directly without shell expansion.")
                     }
 
                     Controls.TextArea {
@@ -721,7 +721,7 @@ SettingsPage {
                         Accessible.name: KI18n.i18nc("@label", "Quick Select actions")
                         Accessible.description: root.lockedSettingDescription(root.appSettings.isQuickSelectActionsImmutable)
                         text: root.appSettings.quickSelectActions
-                        placeholderText: "Issue tracker = https://issues.example/browse/{{target}}\nWeb search = https://search.example/?q={{target}}\nOpen in editor = command:code --goto {{target}}\nCopy to primary = clipboard:primary\nSave build label = buffer:build-label"
+                        placeholderText: "Issue tracker = https://issues.example/browse/{{target}}\nWeb search = https://search.example/?q={{target}}\nOpen in editor = command:code --goto {{target}}\nOpen issue owner = command:issue-tool show {{target}} --owner {{group:owner}}\nCopy to primary = clipboard:primary\nSave build label = buffer:build-label"
                         textFormat: TextEdit.PlainText
                         wrapMode: TextEdit.WrapAnywhere
                     }

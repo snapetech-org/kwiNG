@@ -2856,3 +2856,16 @@ no local test or build was run.
   privacy failures without saving a partial value.
 - Private JIT validation remains blocked by runner startup/capacity; no local
   build or test was run.
+
+
+### January 1 Quick Select named capture actions
+
+- Custom regex hints now preserve named capture groups in a bounded capture map.
+  Reviewed HTTP(S) URL and direct-argv action templates can use
+  `{{group:name}}`; URL values are percent-encoded and missing or oversized
+  values are rejected before a side effect.
+- Updated capture-bearing action previews and revalidation paths, with regression
+  coverage for regex capture extraction, URL encoding, literal argv values,
+  missing names and size limits. Private JIT validation remains blocked before
+  job creation; no local build or test was run. Full Python matcher/action
+  callback extensibility remains open.
