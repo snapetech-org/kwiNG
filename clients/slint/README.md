@@ -104,16 +104,23 @@ setup is queued for the new shell. Scroll the status area to read a long
 failure message on a narrow display.
 
 Use **Quick Select** to find targets in the visible terminal screen, including
-URLs, paths, file-and-line references, IP addresses and hexadecimal IDs. The
-word mode also lists visible words. Settings can hold up to 16 custom regular
-expressions; each pattern is limited to 128 characters and pattern execution
-has a bounded backtracking and scan budget. Filter candidates by text or hint,
-copy one candidate, or include up to 64 in a line-break, space, comma-and-space
-or JSON batch. Batch insertion goes through the regular paste review and never
-sends Enter. Quick Select rejects a selection if terminal output changed after
-the targets were displayed. Opening a URL shows its destination and requires a
-separate **Open link** action. On browser and TV clients, the same actions are
-available through labeled DOM controls. Paths can be copied or inserted; local
+URLs, paths, file-and-line references, IP addresses, signed integers, decimals,
+exponent-form numbers and hexadecimal IDs. The word mode also lists visible
+words. Settings can hold up to 16 custom regular expressions; each pattern is
+limited to 128 Unicode characters and pattern execution has a bounded
+backtracking and scan budget. A named `target` capture selects only that part
+of a custom match. Filter candidates by text, hint or type, copy one candidate,
+or include up to 64 in a batch joined by line breaks, spaces, comma and space,
+no separator, JSON, automatic-by-type joining or a 1-based target index. Set
+trailing space to automatic, always or never. Configure a unique 2–64 character
+visible ASCII hint alphabet and a zero-based starting offset in Settings;
+labels stay fixed-width when they cross an alphabet boundary. A full uppercase
+hint copies its exact target and sends it to the regular paste review. Partial
+filters never insert. Batch insertion goes through the same paste review and
+never sends Enter. Quick Select rejects a selection if terminal output changed
+after the targets were displayed. Opening a URL shows its destination and
+requires a separate **Open link** action. On browser and TV clients, the same
+actions are available through labeled DOM controls. Paths can be copied or inserted; local
 desktop builds also let you review absolute and home-relative local file paths,
 choose an available line-aware editor, and open at a referenced line and column.
 Quick Select also recognizes MSVC's `file.cpp(line,column)` references.
