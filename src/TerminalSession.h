@@ -296,6 +296,7 @@ private:
     void captureOutputWatchLine(const QString &ruleName, const QByteArray &line,
         const QString &annotation = {}, const QString &matchedText = {});
     bool startOutputWatchCoprocess(const QString &command, const QStringList &captures, bool silent);
+    void flushOutputWatchCoprocessInput();
     void finishOutputWatchCoprocess();
     void forwardOutputWatchCoprocessOutput();
     void updateOutputWatchIdleInhibition();
@@ -323,6 +324,7 @@ private:
     QVariantList m_outputWatchCaptures;
     QVariantList m_outputWatchDrafts;
     QProcess *m_outputWatchCoprocess{};
+    QByteArray m_outputWatchCoprocessPendingInput;
     bool m_outputWatchCoprocessSilent{};
     bool m_outputWatchCoprocessStopping{};
     bool m_outputWatchesInInteractiveApps{true};

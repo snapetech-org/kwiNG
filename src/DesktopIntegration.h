@@ -9,6 +9,7 @@
 #include <QList>
 #include <QObject>
 #include <QPointer>
+#include <QProcess>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -17,6 +18,7 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 
 Q_MOC_INCLUDE("TerminalSession.h")
+Q_MOC_INCLUDE("TerminalView.h")
 
 class KNotification;
 class QEvent;
@@ -26,6 +28,7 @@ namespace Kwi
 {
 class TabModel;
 class TerminalSession;
+class TerminalView;
 
 class DesktopIntegration final : public QObject
 {
@@ -70,9 +73,18 @@ public:
     Q_INVOKABLE void openCurrentDirectory(Kwi::TerminalSession *session);
     [[nodiscard]] Q_INVOKABLE QVariantMap reviewQuickSelectFile(Kwi::TerminalSession *session, const QString &text) const;
     Q_INVOKABLE bool openQuickSelectFile(Kwi::TerminalSession *session, const QString &text, const QString &expectedPath, const QString &editorId);
-    [[nodiscard]] Q_INVOKABLE QUrl quickSelectUrlFromTemplate(const QString &urlTemplate, const QString &target) const;
-    [[nodiscard]] Q_INVOKABLE QVariantMap quickSelectCommandFromTemplate(const QString &program, const QVariantList &arguments, const QString &target) const;
+    [[nodiscard]] Q_INVOKABLE QUrl quickSelectUrlFromTemplate(const QString &urlTemplate, const QString &target, const QVariantMap &captures) const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap quickSelectCommandFromTemplate(const QString &program,
+                                                                          const QVariantList &arguments,
+                                                                          const QString &target,
+                                                                          const QVariantMap &captures) const;
+    [[nodiscard]] Q_INVOKABLE QString quickSelectHandlerPayloadPreview(const QVariantList &entries) const;
+    Q_INVOKABLE void startQuickSelectMatcher(Kwi::TerminalView *terminal,
+                                             Kwi::TerminalSession *session,
+                                             const QString &commandLine,
+                                             int requestId);
     Q_INVOKABLE bool runQuickSelectCommand(const QString &program, const QVariantList &arguments);
+    Q_INVOKABLE bool runQuickSelectHandler(const QString &program, const QVariantList &arguments, const QVariantList &entries);
     Q_INVOKABLE bool storeQuickSelectBuffer(const QString &name, const QString &text);
     [[nodiscard]] Q_INVOKABLE QStringList quickSelectBufferNames() const;
     [[nodiscard]] Q_INVOKABLE QString quickSelectBuffer(const QString &name) const;
@@ -89,6 +101,7 @@ Q_SIGNALS:
     void windowBlockedChanged();
     void attentionHistoryChanged();
     void quickSelectBuffersChanged();
+    void quickSelectMatcherFinished(int requestId, const QVariantList &hints, const QString &error);
     void contextHelpEnabledChanged();
     void contextHelpRequested();
     void bareAltReleased();
@@ -109,6 +122,7 @@ private:
     TabModel *m_sessions;
     QPointer<QWindow> m_window{};
     QHash<TerminalSession *, QPointer<KNotification>> m_notifications{};
+    QHash<int, QPointer<QProcess>> m_quickSelectMatcherProcesses{};
     struct AttentionEvent {
         QString id;
         QString kind;

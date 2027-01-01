@@ -149,7 +149,7 @@ Controls.Dialog {
             Controls.ToolButton {
                 text: KI18n.i18nc("@action:button", "Copy Branch")
                 icon.name: "edit-copy"
-                enabled: dialog.snapshot.ok && dialog.snapshot.branch?.length > 0 && !dialog.refreshing
+                enabled: dialog.snapshot.ok === true && (dialog.snapshot.branch?.length ?? 0) > 0 && !dialog.refreshing
                 Accessible.name: KI18n.i18nc("@action:button", "Copy the current Git branch to the clipboard")
                 onClicked: dialog.copyBranch()
             }

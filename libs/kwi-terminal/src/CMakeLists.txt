@@ -48,6 +48,7 @@ ecm_add_qml_module(kwi-terminal
         TitleFormat_p.h TitleFormat.cpp
         ProcessLaunch.h ProcessLaunch.cpp
         TerminalColors.h TerminalColors.cpp
+        QuickSelectMatcher_p.h
         ${kwi_process_sources}
         TerminalView.h TerminalView.cpp
         TerminalAccessible.cpp

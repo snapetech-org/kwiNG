@@ -278,7 +278,7 @@ Controls.Dialog {
         const eventIndex = dialog.eventOptions.findIndex(option => option.value === recipe.eventType);
         eventTypeField.currentIndex = eventIndex >= 0 ? eventIndex : 0;
         eventFilterField.text = recipe.eventFilter ?? "";
-        phraseField.text = recipe.phrase;
+        phraseField.text = recipe.phrase ?? "";
         const terms = recipe.terms ?? [recipe.phrase];
         conditionMode.currentIndex = terms.length <= 1 ? 0 : recipe.mode === "all" ? 2 : recipe.mode === "ordered" ? 3 : 1;
         extraTerms.text = terms.slice(1).join("\n");

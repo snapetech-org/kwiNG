@@ -66,10 +66,21 @@ Kirigami.AbstractApplicationWindow {
     property bool focusMode: false
     property bool gettingStartedHintEligible: false
     property string pendingRecovery: ""
+    property int quickSelectMatcherRequestSequence: 0
+    property var pendingQuickSelectMatcherRequest: null
     readonly property bool terminalActionsEnabled: root.terminal !== null && !root.desktopIntegration.windowBlocked && !elevationDialog.visible && !reviewLoader.showing && !closeLoader.showing && !pasteLoader.showing && !clipboardHistoryLoader.showing && !renameLoader.showing && !tabColorLoader.item?.visible && !chooserLoader.showing && !quickSelectLoader.showing && !quickSelectFileLoader.showing && !quickSelectActionLoader.showing && !quickSelectMultiActionLoader.showing && !quickSelectBufferSaveLoader.showing && !quickSelectBufferLoader.showing && !actionPickerLoader.showing && !panePickerLoader.showing && !detailsDialog.showing && !draftDialog.showing && !sshDialog.showing && !workspacesDialog.showing && !workgroupsDialog.showing && !workgroupReviewPromptLoader.showing && !workgroupClippingsLoader.showing && !paneHistoryDialog.showing && !groupInputDialog.showing && !redactedOutputDialog.showing && !consoleToolsDialog.showing && !recordingDialog.showing && !marksDialog.showing && !localFilesDialog.showing && !outputWatchesDialog.showing && !workflowTransferDialog.showing && !localSystemDialog.showing && !workflowHelpDialog.showing && !gettingStartedDialog.showing && !tabOrganizer.showing && !managedTunnelDialog.showing && !remoteFilesDialog.showing && !commandTimelineDialog.showing && !attentionHistoryDialog.showing && !remoteSystemDialog.showing && !sshAgentDialog.showing && !credentialVaultDialog.showing && !outputWatchAlertDialog.showing && !teamTransferDialog.showing && !projectToolsDialog.showing && !sessionShareDialog.showing && !root.saveDialog?.visible && !layoutErrorLoader.showing && !settingsView.configViewItem
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.focusMode && (!root.appSettings.autoHideTabBar || root.sessionModel.count > 1)
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
+    readonly property string inputBroadcastRecipientSummary: {
+        const ids = root.sessionModel.inputBroadcastRecipientIds;
+        return root.sessionModel.inputRecipients().filter(record => ids.includes(record.id))
+            .map(record => TextFormatting.escapeBidiControls(record.label) + " — "
+                + TextFormatting.escapeBidiControls(record.remote ? record.broadcastContext : record.context)
+                + " [" + record.id.slice(0, 8) + "]"
+                + (record.id === root.sessionModel.currentPaneId() ? KI18n.i18nc("@info", " (source)") : ""))
+            .join(", ");
+    }
     readonly property bool useLocalMenuBar: root.appSettings.showMenuBar && !Kirigami.Settings.hasPlatformMenuBar && !root.focusMode
     readonly property var quickSelectJoinerOptions: [
         { label: KI18n.i18nc("@item:inlistbox", "Line breaks"), value: "newline" },
@@ -118,6 +129,18 @@ Kirigami.AbstractApplicationWindow {
         target: root.desktopIntegration
 
         function onContextHelpRequested(): void { root.showWorkflowHelp(); }
+
+        function onQuickSelectMatcherFinished(requestId, hints, error): void {
+            const pending = root.pendingQuickSelectMatcherRequest;
+            if (!pending || pending.id !== requestId) return;
+            root.pendingQuickSelectMatcherRequest = null;
+            if (pending.session !== root.currentSession || pending.session.privatePane || pending.session.privilegeBoundary) return;
+            if (error.length > 0) {
+                root.showPassiveNotification(KI18n.i18nc("@info", "Custom Quick Select matcher: %1", error));
+            }
+            const scriptHints = hints.map(match => Object.assign({}, match, { matcherCommand: pending.command }));
+            root.presentQuickSelectHints(pending.includeWords, pending.nativeHints.concat(scriptHints));
+        }
 
         function onBareAltReleased(): void {
             // Finish delivering Alt to the current focus item before moving focus.
@@ -375,12 +398,13 @@ Kirigami.AbstractApplicationWindow {
         }
     }
 
-    function showQuickSelect(includeWords: bool): void {
-        const matches = root.terminal.quickSelectHints(includeWords, root.appSettings.quickSelectPatterns);
+    function presentQuickSelectHints(includeWords: bool, matches: var): void {
         if (matches.length === 0) {
             root.showPassiveNotification(KI18n.i18nc("@info", "No quick-select targets are visible."));
             return;
         }
+
+        matches.sort((left, right) => left.startRow - right.startRow || left.startColumn - right.startColumn);
 
         const alphabet = root.appSettings.quickSelectAlphabet;
         const entries = matches.map((match, index) => {
@@ -397,6 +421,57 @@ Kirigami.AbstractApplicationWindow {
         dialog.selectedKind = "all";
         dialog.entries = entries;
         dialog.open();
+    }
+
+    function showQuickSelect(includeWords: bool): void {
+        const nativeHints = root.terminal.quickSelectHints(includeWords, root.appSettings.quickSelectPatterns);
+        const command = root.appSettings.quickSelectMatcher;
+        if (command.length === 0) {
+            root.presentQuickSelectHints(includeWords, nativeHints);
+            return;
+        }
+        const error = root.appSettings.quickSelectMatcherError(command);
+        if (error.length > 0) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "Custom Quick Select matcher: %1", error));
+            root.presentQuickSelectHints(includeWords, nativeHints);
+            return;
+        }
+
+        const requestId = ++root.quickSelectMatcherRequestSequence;
+        root.pendingQuickSelectMatcherRequest = {
+            id: requestId,
+            session: root.currentSession,
+            includeWords: includeWords,
+            nativeHints: nativeHints,
+            command: command,
+        };
+        root.desktopIntegration.startQuickSelectMatcher(root.terminal, root.currentSession, command, requestId);
+    }
+
+    function quickSelectHintsMatch(left, right): bool {
+        return left && right && left.kind === right.kind && left.text === right.text
+            && left.startColumn === right.startColumn && left.startRow === right.startRow
+            && left.endColumn === right.endColumn && left.endRow === right.endRow
+            && (left.kind !== "custom" || ((left.matcherScript ?? false) === (right.matcherScript ?? false)
+                && left.patternIndex === right.patternIndex
+                && JSON.stringify(left.captures ?? {}) === JSON.stringify(right.captures ?? {})
+                && JSON.stringify(left.metadata ?? {}) === JSON.stringify(right.metadata ?? {})))
+            && (left.kind !== "url" || (left.url?.toString() ?? "") === (right.url?.toString() ?? ""));
+    }
+
+    function quickSelectCurrentEntry(entry): var {
+        if (!root.terminal || !entry) return null;
+        if (entry.matcherScript) {
+            if (entry.matcherCommand !== root.appSettings.quickSelectMatcher) return null;
+            return root.terminal.selectTextHint(entry) ? entry : null;
+        }
+        const current = root.terminal.quickSelectHints(true, root.appSettings.quickSelectPatterns)
+            .find(match => root.quickSelectHintsMatch(match, entry));
+        return current && root.terminal.selectTextHint(current) ? current : null;
+    }
+
+    function quickSelectEntryIsCurrent(entry): bool {
+        return root.quickSelectCurrentEntry(entry) !== null;
     }
 
     function quickSelectKindMatches(entry: var, kind: string): bool {
@@ -424,6 +499,49 @@ Kirigami.AbstractApplicationWindow {
         if (text.length === 0) return text;
         if (trailingSpace === "always" || (trailingSpace === "auto" && entries.length > 1)) return text + " ";
         return text;
+    }
+
+    function quickSelectBatchActionEntry(entries: var, joiner: string, selectedIndex: int, trailingSpace: string): var {
+        if (!entries || entries.length === 0 || entries.length > 64) return null;
+        const ordered = [...entries].sort((left, right) => left.startRow - right.startRow || left.startColumn - right.startColumn);
+        const captures = {};
+        const firstCaptures = ordered[0].captures ?? {};
+        for (const name of Object.keys(firstCaptures)) {
+            if (!ordered.every(entry => Object.prototype.hasOwnProperty.call(entry.captures ?? {}, name))) continue;
+            const captureEntries = ordered.map(entry => ({
+                text: entry.captures[name],
+                kind: entry.kind,
+                startRow: entry.startRow,
+                startColumn: entry.startColumn
+            }));
+            captures[name] = root.quickSelectBatchOutputText(captureEntries, joiner, selectedIndex, trailingSpace);
+        }
+        const text = root.quickSelectBatchOutputText(ordered, joiner, selectedIndex, trailingSpace);
+        if (text.length === 0) return null;
+        return {
+            text: text,
+            captures: captures,
+            count: ordered.length
+        };
+    }
+
+    function quickSelectCurrentBatch(entries, joiner: string, selectedIndex: int, trailingSpace: string, expectedEntry): var {
+        if (!entries || entries.length === 0 || entries.length > 64 || !expectedEntry) return null;
+        const currentEntries = [];
+        for (const entry of entries) {
+            const current = root.quickSelectCurrentEntry(entry);
+            if (!current) return null;
+            currentEntries.push(current);
+        }
+        const current = root.quickSelectBatchActionEntry(currentEntries, joiner, selectedIndex, trailingSpace);
+        if (!current || current.text !== expectedEntry.text
+            || (expectedEntry.count !== undefined && current.count !== expectedEntry.count)
+            || JSON.stringify(current.captures) !== JSON.stringify(expectedEntry.captures ?? {})) return null;
+        return { entries: currentEntries, entry: current };
+    }
+
+    function quickSelectActionDefinitionSignature(actions: var): string {
+        return JSON.stringify(actions.map(action => [action.name, action.kind, action.configuration]));
     }
 
     function quickSelectHint(index: int, count: int, alphabet: string): string {
@@ -464,7 +582,7 @@ Kirigami.AbstractApplicationWindow {
         const targetSession = dialog.targetSession;
         dialog.close();
 
-        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+        if (targetSession !== root.currentSession || !root.quickSelectEntryIsCurrent(entry)) {
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
             return;
         }
@@ -486,7 +604,7 @@ Kirigami.AbstractApplicationWindow {
         const targetSession = dialog.targetSession;
         dialog.close();
 
-        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+        if (targetSession !== root.currentSession || !root.quickSelectEntryIsCurrent(entry)) {
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
             return;
         }
@@ -502,7 +620,7 @@ Kirigami.AbstractApplicationWindow {
         const targetSession = dialog.targetSession;
         dialog.close();
 
-        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+        if (targetSession !== root.currentSession || !root.quickSelectEntryIsCurrent(entry)) {
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
             return;
         }
@@ -515,24 +633,26 @@ Kirigami.AbstractApplicationWindow {
         const targetSession = dialog.targetSession;
         dialog.close();
 
-        if (targetSession !== root.currentSession || entry.kind !== "url" || !entry.url || !root.terminal.selectTextHint(entry)) {
+        const currentEntry = root.quickSelectCurrentEntry(entry);
+        if (targetSession !== root.currentSession || !currentEntry || currentEntry.kind !== "url" || !currentEntry.url) {
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
             return;
         }
 
-        root.desktopIntegration.openUrl(entry.url);
+        root.desktopIntegration.openUrl(currentEntry.url);
     }
 
     function reviewQuickSelectFile(entry): void {
         const quickSelectDialog = quickSelectLoader.dialog as QuickSelectDialog;
         const targetSession = quickSelectDialog.targetSession;
-        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+        const currentEntry = root.quickSelectCurrentEntry(entry);
+        if (targetSession !== root.currentSession || !currentEntry) {
             quickSelectDialog.close();
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
             return;
         }
 
-        const review = root.desktopIntegration.reviewQuickSelectFile(targetSession, entry.text);
+        const review = root.desktopIntegration.reviewQuickSelectFile(targetSession, currentEntry.text);
         if (!review.valid) {
             root.showPassiveNotification(review.error);
             return;
@@ -541,7 +661,7 @@ Kirigami.AbstractApplicationWindow {
         quickSelectDialog.close();
         const dialog = quickSelectFileLoader.load() as QuickSelectFileDialog;
         dialog.targetSession = targetSession;
-        dialog.entry = entry;
+        dialog.entry = currentEntry;
         dialog.review = review;
         dialog.open();
     }
@@ -549,20 +669,22 @@ Kirigami.AbstractApplicationWindow {
     function openQuickSelectFileReview(dialog): void {
         const targetSession = dialog.targetSession;
         const entry = dialog.entry;
-        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+        const currentEntry = root.quickSelectCurrentEntry(entry);
+        if (targetSession !== root.currentSession || !currentEntry) {
             dialog.close();
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
             return;
         }
 
-        if (root.desktopIntegration.openQuickSelectFile(targetSession, entry.text, dialog.review.path, dialog.editorPicker.currentValue))
+        if (root.desktopIntegration.openQuickSelectFile(targetSession, currentEntry.text, dialog.review.path, dialog.editorPicker.currentValue))
             dialog.accept();
     }
 
     function reviewQuickSelectAction(entry, actionIndex: int): void {
         const quickSelectDialog = quickSelectLoader.dialog as QuickSelectDialog;
         const targetSession = quickSelectDialog.targetSession;
-        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+        const currentEntry = root.quickSelectCurrentEntry(entry);
+        if (targetSession !== root.currentSession || !currentEntry) {
             quickSelectDialog.close();
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
             return;
@@ -579,10 +701,18 @@ Kirigami.AbstractApplicationWindow {
             root.showPassiveNotification(KI18n.i18nc("@info", "Named Quick Select buffers are unavailable in private or privileged panes."));
             return;
         }
-        const targetUrl = action.kind === "url" ? root.desktopIntegration.quickSelectUrlFromTemplate(action.urlTemplate, entry.text) : null;
-        const targetCommand = action.kind === "command" ? root.desktopIntegration.quickSelectCommandFromTemplate(action.program, action.arguments, entry.text) : null;
+        if (action.kind === "handler" && (targetSession.privatePane || targetSession.privilegeBoundary)) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "Custom Quick Select handlers are unavailable in private or privileged panes."));
+            return;
+        }
+        const targetUrl = action.kind === "url" ? root.desktopIntegration.quickSelectUrlFromTemplate(action.urlTemplate, currentEntry.text, currentEntry.captures ?? {}) : null;
+        const targetCommand = action.kind === "command"
+            ? root.desktopIntegration.quickSelectCommandFromTemplate(action.program, action.arguments, currentEntry.text, currentEntry.captures ?? {})
+            : action.kind === "handler" ? { program: action.program, arguments: action.arguments,
+                                              payload: root.desktopIntegration.quickSelectHandlerPayloadPreview([currentEntry]) } : null;
         if ((action.kind === "url" && (!targetUrl || targetUrl.toString().length === 0))
-            || (action.kind === "command" && (!targetCommand || !targetCommand.program || targetCommand.arguments.length === 0))
+            || (["command", "handler"].includes(action.kind) && (!targetCommand || !targetCommand.program))
+            || (action.kind === "handler" && !targetCommand.payload)
             || (action.kind === "buffer" && !action.bufferName)) {
             const error = root.appSettings.quickSelectActionsError(root.appSettings.quickSelectActions);
             root.showPassiveNotification(error.length > 0 ? error : KI18n.i18nc("@info", "The selected target cannot be used by this action."));
@@ -592,32 +722,39 @@ Kirigami.AbstractApplicationWindow {
         quickSelectDialog.close();
         const dialog = quickSelectActionLoader.load() as QuickSelectActionDialog;
         dialog.targetSession = targetSession;
-        dialog.entry = entry;
+        dialog.entry = currentEntry;
         dialog.actionName = action.name;
         dialog.actionKind = action.kind;
         dialog.actionConfiguration = action.configuration;
         dialog.targetUrl = targetUrl;
         dialog.program = targetCommand?.program ?? "";
         dialog.commandArguments = targetCommand?.arguments ?? [];
+        dialog.handlerPayload = action.kind === "handler" ? targetCommand.payload : "";
         dialog.bufferName = action.bufferName ?? "";
         dialog.open();
     }
 
-    function resolveQuickSelectAction(entry, action): var {
+    function resolveQuickSelectAction(entry, action, matches): var {
         const targetUrl = action.kind === "url"
-            ? root.desktopIntegration.quickSelectUrlFromTemplate(action.urlTemplate, entry.text) : null;
+            ? root.desktopIntegration.quickSelectUrlFromTemplate(action.urlTemplate, entry.text, entry.captures ?? {}) : null;
         const targetCommand = action.kind === "command"
-            ? root.desktopIntegration.quickSelectCommandFromTemplate(action.program, action.arguments, entry.text) : null;
+            ? root.desktopIntegration.quickSelectCommandFromTemplate(action.program, action.arguments, entry.text, entry.captures ?? {}) : null;
+        const handlerEntries = matches && matches.length > 0 ? matches : [entry];
+        const targetHandler = action.kind === "handler"
+            ? { program: action.program, arguments: action.arguments,
+                payload: root.desktopIntegration.quickSelectHandlerPayloadPreview(handlerEntries) } : null;
         if ((action.kind === "url" && (!targetUrl || targetUrl.toString().length === 0))
-            || (action.kind === "command" && (!targetCommand || !targetCommand.program || targetCommand.arguments.length === 0)))
+            || (action.kind === "command" && (!targetCommand || !targetCommand.program || targetCommand.arguments.length === 0))
+            || (action.kind === "handler" && (!targetHandler || !targetHandler.program || !targetHandler.payload)))
             return null;
         return {
             name: action.name,
             kind: action.kind,
             configuration: action.configuration,
             url: targetUrl?.toString() ?? "",
-            program: targetCommand?.program ?? "",
-            arguments: targetCommand?.arguments ?? [],
+            program: targetCommand?.program ?? targetHandler?.program ?? "",
+            arguments: targetCommand?.arguments ?? targetHandler?.arguments ?? [],
+            handlerPayload: targetHandler?.payload ?? "",
             bufferName: action.bufferName ?? ""
         };
     }
@@ -627,6 +764,8 @@ Kirigami.AbstractApplicationWindow {
             return KI18n.i18nc("@label", "Open URL: %1", TextFormatting.escapeBidiControls(action.url));
         if (action.kind === "command")
             return KI18n.i18nc("@label", "Run without a shell: %1", TextFormatting.escapeBidiControls(JSON.stringify([action.program].concat(action.arguments))));
+        if (action.kind === "handler")
+            return KI18n.i18nc("@label", "Send reviewed target JSON to: %1", TextFormatting.escapeBidiControls(JSON.stringify([action.program].concat(action.arguments))));
         if (action.kind === "primary")
             return KI18n.i18nc("@label", "Copy to primary selection");
         if (action.kind === "clipboard")
@@ -640,7 +779,8 @@ Kirigami.AbstractApplicationWindow {
     function reviewQuickSelectActions(entry): void {
         const quickSelectDialog = quickSelectLoader.dialog as QuickSelectDialog;
         const targetSession = quickSelectDialog.targetSession;
-        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+        const currentEntry = root.quickSelectCurrentEntry(entry);
+        if (targetSession !== root.currentSession || !currentEntry) {
             quickSelectDialog.close();
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Open Quick Select again."));
             return;
@@ -653,7 +793,7 @@ Kirigami.AbstractApplicationWindow {
             return;
         }
         if (actions.length < 2) return;
-        const resolvedActions = actions.map(action => root.resolveQuickSelectAction(entry, action));
+        const resolvedActions = actions.map(action => root.resolveQuickSelectAction(currentEntry, action, [currentEntry]));
         if (resolvedActions.some(action => action === null)) {
             const error = root.appSettings.quickSelectActionsError(root.appSettings.quickSelectActions);
             root.showPassiveNotification(error.length > 0 ? error : KI18n.i18nc("@info", "At least one configured action cannot use this target."));
@@ -663,27 +803,84 @@ Kirigami.AbstractApplicationWindow {
         quickSelectDialog.close();
         const dialog = quickSelectMultiActionLoader.load() as QuickSelectMultiActionDialog;
         dialog.targetSession = targetSession;
+        dialog.entry = currentEntry;
+        dialog.actionEntries = resolvedActions;
+        dialog.actionDefinitionSignature = root.quickSelectActionDefinitionSignature(actions);
+        dialog.batchEntries = [];
+        dialog.selectedActionNames = [];
+        dialog.open();
+    }
+
+    function reviewQuickSelectBatchActions(quickSelectDialog): void {
+        const targetSession = quickSelectDialog.targetSession;
+        const selectedEntries = [...quickSelectDialog.selectedEntries]
+            .sort((left, right) => left.startRow - right.startRow || left.startColumn - right.startColumn);
+        const expectedEntry = root.quickSelectBatchActionEntry(selectedEntries, quickSelectDialog.selectedJoiner,
+                                                               quickSelectDialog.selectedIndex, quickSelectDialog.selectedTrailingSpace);
+        const currentBatch = targetSession === root.currentSession
+            ? root.quickSelectCurrentBatch(selectedEntries, quickSelectDialog.selectedJoiner, quickSelectDialog.selectedIndex,
+                                           quickSelectDialog.selectedTrailingSpace, expectedEntry) : null;
+        if (!currentBatch) {
+            quickSelectDialog.close();
+            root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output or selected targets changed. Open Quick Select again."));
+            return;
+        }
+
+        const actions = root.appSettings.parseQuickSelectActions(root.appSettings.quickSelectActions);
+        const parseError = root.appSettings.quickSelectActionsError(root.appSettings.quickSelectActions);
+        if (parseError.length > 0) {
+            root.showPassiveNotification(parseError);
+            return;
+        }
+        const entry = currentBatch.entry;
+        const resolvedActions = actions.map(action => root.resolveQuickSelectAction(entry, action, currentBatch.entries)).filter(action => action !== null);
+        if (resolvedActions.length === 0) {
+            root.showPassiveNotification(KI18n.i18nc("@info", "No configured action can use this selected target batch."));
+            return;
+        }
+
+        quickSelectDialog.close();
+        const dialog = quickSelectMultiActionLoader.load() as QuickSelectMultiActionDialog;
+        dialog.targetSession = targetSession;
         dialog.entry = entry;
         dialog.actionEntries = resolvedActions;
+        dialog.actionDefinitionSignature = root.quickSelectActionDefinitionSignature(actions);
+        dialog.batchEntries = currentBatch.entries;
+        dialog.batchJoiner = quickSelectDialog.selectedJoiner;
+        dialog.batchSelectedIndex = quickSelectDialog.selectedIndex;
+        dialog.batchTrailingSpace = quickSelectDialog.selectedTrailingSpace;
         dialog.selectedActionNames = [];
         dialog.open();
     }
 
     function runQuickSelectActions(dialog): void {
         const targetSession = dialog.targetSession;
-        const entry = dialog.entry;
-        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+        let entry = null;
+        if (targetSession === root.currentSession && dialog.batchEntries.length > 0) {
+            const currentBatch = root.quickSelectCurrentBatch(dialog.batchEntries, dialog.batchJoiner, dialog.batchSelectedIndex,
+                                                              dialog.batchTrailingSpace, dialog.entry);
+            if (currentBatch) {
+                dialog.batchEntries = currentBatch.entries;
+                entry = currentBatch.entry;
+            }
+        } else if (targetSession === root.currentSession) {
+            entry = root.quickSelectCurrentEntry(dialog.entry);
+        }
+        if (!entry) {
             dialog.reject();
-            root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Review the Quick Select actions again."));
+            root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output or selected targets changed. Review the Quick Select actions again."));
             return;
         }
+        dialog.entry = entry;
 
         const selected = dialog.actionEntries.filter(action => dialog.selectedActionNames.includes(action.name));
         const configuredActions = root.appSettings.parseQuickSelectActions(root.appSettings.quickSelectActions);
-        const actionSetIsCurrent = configuredActions.length === dialog.actionEntries.length
-            && configuredActions.every((action, index) => action.name === dialog.actionEntries[index].name
-                && action.kind === dialog.actionEntries[index].kind
-                && action.configuration === dialog.actionEntries[index].configuration);
+        const actionSetIsCurrent = dialog.actionDefinitionSignature.length > 0
+            ? dialog.actionDefinitionSignature === root.quickSelectActionDefinitionSignature(configuredActions)
+            : configuredActions.length === dialog.actionEntries.length
+                && configuredActions.every((action, index) => action.name === dialog.actionEntries[index].name
+                    && action.kind === dialog.actionEntries[index].kind
+                    && action.configuration === dialog.actionEntries[index].configuration);
         if (selected.length === 0 || !actionSetIsCurrent) {
             dialog.reject();
             root.showPassiveNotification(KI18n.i18nc("@info", "The configured Quick Select actions changed. Review them again."));
@@ -693,13 +890,14 @@ Kirigami.AbstractApplicationWindow {
         const currentActions = selected.map(reviewed => {
             const configured = configuredActions.find(action => action.name === reviewed.name && action.kind === reviewed.kind
                 && action.configuration === reviewed.configuration);
-            return configured ? root.resolveQuickSelectAction(entry, configured) : null;
+            return configured ? root.resolveQuickSelectAction(entry, configured, dialog.batchEntries.length > 0 ? dialog.batchEntries : [entry]) : null;
         });
         const stillCurrent = currentActions.every((action, index) => action !== null
             && action.url === selected[index].url && action.program === selected[index].program
             && JSON.stringify(action.arguments) === JSON.stringify(selected[index].arguments)
+            && action.handlerPayload === selected[index].handlerPayload
             && action.bufferName === selected[index].bufferName);
-        if (!stillCurrent || (selected.some(action => action.kind === "buffer")
+        if (!stillCurrent || (selected.some(action => ["buffer", "handler"].includes(action.kind))
             && (targetSession.privatePane || targetSession.privilegeBoundary))) {
             dialog.reject();
             root.showPassiveNotification(KI18n.i18nc("@info", "The target context or a configured action changed. Review the Quick Select actions again."));
@@ -710,10 +908,13 @@ Kirigami.AbstractApplicationWindow {
         for (const action of selected) {
             let succeeded = true;
             if (action.kind === "url") {
-                const targetUrl = root.desktopIntegration.quickSelectUrlFromTemplate(action.configuration, entry.text);
+                const targetUrl = root.desktopIntegration.quickSelectUrlFromTemplate(action.configuration, entry.text, entry.captures ?? {});
                 root.desktopIntegration.openUrl(targetUrl);
             } else if (action.kind === "command") {
                 succeeded = root.desktopIntegration.runQuickSelectCommand(action.program, action.arguments);
+            } else if (action.kind === "handler") {
+                const matches = dialog.batchEntries.length > 0 ? dialog.batchEntries : [entry];
+                succeeded = root.desktopIntegration.runQuickSelectHandler(action.program, action.arguments, matches);
             } else if (action.kind === "primary") {
                 succeeded = root.terminal.copyTextToPrimarySelection(entry.text);
             } else if (action.kind === "clipboard") {
@@ -732,7 +933,9 @@ Kirigami.AbstractApplicationWindow {
         }
 
         dialog.accept();
-        root.showPassiveNotification(KI18n.i18nc("@info", "Completed %1 reviewed Quick Select action(s).", completed));
+        root.showPassiveNotification(selected.some(action => action.kind === "handler")
+            ? KI18n.i18nc("@info", "Started %1 reviewed Quick Select action(s).", completed)
+            : KI18n.i18nc("@info", "Completed %1 reviewed Quick Select action(s).", completed));
     }
 
     function clearQuickSelectBuffersForPrivacy(): void {
@@ -741,10 +944,10 @@ Kirigami.AbstractApplicationWindow {
         if (bufferDialog?.visible)
             bufferDialog.reject();
         const actionDialog = quickSelectActionLoader.dialog as QuickSelectActionDialog;
-        if (actionDialog?.visible && actionDialog.actionKind === "buffer")
+        if (actionDialog?.visible && ["buffer", "handler"].includes(actionDialog.actionKind))
             actionDialog.reject();
         const multiActionDialog = quickSelectMultiActionLoader.dialog as QuickSelectMultiActionDialog;
-        if (multiActionDialog?.visible && multiActionDialog.actionEntries.some(action => action.kind === "buffer"))
+        if (multiActionDialog?.visible && multiActionDialog.actionEntries.some(action => ["buffer", "handler"].includes(action.kind)))
             multiActionDialog.reject();
         const saveDialog = quickSelectBufferSaveLoader.dialog as QuickSelectBufferSaveDialog;
         if (saveDialog?.visible)
@@ -753,8 +956,8 @@ Kirigami.AbstractApplicationWindow {
 
     function openQuickSelectAction(dialog): void {
         const targetSession = dialog.targetSession;
-        const entry = dialog.entry;
-        if (targetSession !== root.currentSession || !root.terminal.selectTextHint(entry)) {
+        const entry = targetSession === root.currentSession ? root.quickSelectCurrentEntry(dialog.entry) : null;
+        if (!entry) {
             dialog.close();
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Review the Quick Select action again."));
             return;
@@ -764,23 +967,34 @@ Kirigami.AbstractApplicationWindow {
             root.showPassiveNotification(KI18n.i18nc("@info", "Named Quick Select buffers are unavailable in private or privileged panes."));
             return;
         }
+        if (dialog.actionKind === "handler" && (targetSession.privatePane || targetSession.privilegeBoundary)) {
+            dialog.reject();
+            root.showPassiveNotification(KI18n.i18nc("@info", "Custom Quick Select handlers are unavailable in private or privileged panes."));
+            return;
+        }
 
         const actions = root.appSettings.parseQuickSelectActions(root.appSettings.quickSelectActions);
         const configuredAction = actions.find(action => action.name === dialog.actionName && action.kind === dialog.actionKind
             && action.configuration === dialog.actionConfiguration);
         const actionIsCurrent = configuredAction !== undefined;
         const targetUrl = actionIsCurrent && dialog.actionKind === "url"
-            ? root.desktopIntegration.quickSelectUrlFromTemplate(dialog.actionConfiguration, entry.text) : null;
+            ? root.desktopIntegration.quickSelectUrlFromTemplate(dialog.actionConfiguration, entry.text, entry.captures ?? {}) : null;
         const targetCommand = actionIsCurrent && dialog.actionKind === "command"
-            ? root.desktopIntegration.quickSelectCommandFromTemplate(configuredAction.program, configuredAction.arguments, entry.text) : null;
+            ? root.desktopIntegration.quickSelectCommandFromTemplate(configuredAction.program, configuredAction.arguments, entry.text, entry.captures ?? {}) : null;
+        const targetHandler = actionIsCurrent && dialog.actionKind === "handler"
+            ? { program: configuredAction.program, arguments: configuredAction.arguments,
+                payload: root.desktopIntegration.quickSelectHandlerPayloadPreview([entry]) } : null;
         const targetBufferName = actionIsCurrent && dialog.actionKind === "buffer" ? configuredAction.bufferName : "";
         const urlIsCurrent = dialog.actionKind === "url" && targetUrl && targetUrl.toString() === dialog.targetUrl?.toString();
         const commandIsCurrent = dialog.actionKind === "command" && targetCommand && targetCommand.program === dialog.program
             && JSON.stringify(targetCommand.arguments) === JSON.stringify(dialog.commandArguments);
+        const handlerIsCurrent = dialog.actionKind === "handler" && targetHandler && targetHandler.program === dialog.program
+            && JSON.stringify(targetHandler.arguments) === JSON.stringify(dialog.commandArguments)
+            && targetHandler.payload === dialog.handlerPayload;
         const primarySelectionIsCurrent = dialog.actionKind === "primary" && dialog.actionConfiguration === "clipboard:primary";
         const clipboardIsCurrent = dialog.actionKind === "clipboard" && dialog.actionConfiguration === "clipboard:standard";
         const bufferIsCurrent = dialog.actionKind === "buffer" && targetBufferName.length > 0 && targetBufferName === dialog.bufferName;
-        if (!urlIsCurrent && !commandIsCurrent && !primarySelectionIsCurrent && !clipboardIsCurrent && !bufferIsCurrent) {
+        if (!urlIsCurrent && !commandIsCurrent && !handlerIsCurrent && !primarySelectionIsCurrent && !clipboardIsCurrent && !bufferIsCurrent) {
             dialog.close();
             root.showPassiveNotification(KI18n.i18nc("@info", "The Quick Select action changed. Review it again before running it."));
             return;
@@ -819,6 +1033,12 @@ Kirigami.AbstractApplicationWindow {
                 return;
             }
             dialog.accept();
+        } else if (dialog.actionKind === "handler") {
+            if (!root.desktopIntegration.runQuickSelectHandler(targetHandler.program, targetHandler.arguments, [entry])) {
+                root.showPassiveNotification(KI18n.i18nc("@info", "The reviewed Quick Select handler could not be started with this target."));
+                return;
+            }
+            dialog.accept();
         } else {
             dialog.close();
             root.desktopIntegration.openUrl(targetUrl);
@@ -828,12 +1048,15 @@ Kirigami.AbstractApplicationWindow {
     function copyQuickSelectBatch(dialog): void {
         const targetSession = dialog.targetSession;
         const selected = dialog.selectedEntries;
-        if (targetSession !== root.currentSession || selected.length === 0 || selected.some(entry => !root.terminal.selectTextHint(entry))) {
+        const expected = root.quickSelectBatchActionEntry(selected, dialog.selectedJoiner, dialog.selectedIndex, dialog.selectedTrailingSpace);
+        const current = targetSession === root.currentSession
+            ? root.quickSelectCurrentBatch(selected, dialog.selectedJoiner, dialog.selectedIndex, dialog.selectedTrailingSpace, expected) : null;
+        if (!current) {
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Select the targets again."));
             return;
         }
 
-        if (!root.terminal.copyText(dialog.selectedText())) {
+        if (!root.terminal.copyText(current.entry.text)) {
             root.showPassiveNotification(KI18n.i18nc("@info", "The selected targets are empty or exceed the 1 MiB copy limit."));
             return;
         }
@@ -845,11 +1068,14 @@ Kirigami.AbstractApplicationWindow {
     function copyQuickSelectBatchToPrimary(dialog): void {
         const targetSession = dialog.targetSession;
         const selected = dialog.selectedEntries;
-        if (targetSession !== root.currentSession || selected.length === 0 || selected.some(entry => !root.terminal.selectTextHint(entry))) {
+        const expected = root.quickSelectBatchActionEntry(selected, dialog.selectedJoiner, dialog.selectedIndex, dialog.selectedTrailingSpace);
+        const current = targetSession === root.currentSession
+            ? root.quickSelectCurrentBatch(selected, dialog.selectedJoiner, dialog.selectedIndex, dialog.selectedTrailingSpace, expected) : null;
+        if (!current) {
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed. Select the targets again."));
             return;
         }
-        if (!root.terminal.copyTextToPrimarySelection(dialog.selectedText())) {
+        if (!root.terminal.copyTextToPrimarySelection(current.entry.text)) {
             root.showPassiveNotification(KI18n.i18nc("@info", "Primary selection is unavailable on this desktop or the selection exceeds 1 MiB."));
             return;
         }
@@ -860,12 +1086,15 @@ Kirigami.AbstractApplicationWindow {
     function insertQuickSelectBatch(dialog): void {
         const targetSession = dialog.targetSession;
         const selected = dialog.selectedEntries;
-        if (targetSession !== root.currentSession || targetSession?.readOnly || selected.length === 0 || selected.some(entry => !root.terminal.selectTextHint(entry))) {
+        const expected = root.quickSelectBatchActionEntry(selected, dialog.selectedJoiner, dialog.selectedIndex, dialog.selectedTrailingSpace);
+        const current = targetSession === root.currentSession && !targetSession?.readOnly
+            ? root.quickSelectCurrentBatch(selected, dialog.selectedJoiner, dialog.selectedIndex, dialog.selectedTrailingSpace, expected) : null;
+        if (!current) {
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed or input is disabled. Select the targets again."));
             return;
         }
 
-        const text = dialog.selectedText();
+        const text = current.entry.text;
         if (text.length > 256 * 1024) {
             root.showPassiveNotification(KI18n.i18nc("@info", "The selected targets exceed the 256 KiB insert limit."));
             return;
@@ -877,12 +1106,14 @@ Kirigami.AbstractApplicationWindow {
     function reviewQuickSelectBatchBuffer(dialog): void {
         const targetSession = dialog.targetSession;
         const selected = dialog.selectedEntries;
-        if (targetSession !== root.currentSession || targetSession?.privatePane || targetSession?.privilegeBoundary
-            || selected.length === 0 || selected.some(entry => !root.terminal.selectTextHint(entry))) {
+        const expected = root.quickSelectBatchActionEntry(selected, dialog.selectedJoiner, dialog.selectedIndex, dialog.selectedTrailingSpace);
+        const current = targetSession === root.currentSession && !targetSession?.privatePane && !targetSession?.privilegeBoundary
+            ? root.quickSelectCurrentBatch(selected, dialog.selectedJoiner, dialog.selectedIndex, dialog.selectedTrailingSpace, expected) : null;
+        if (!current) {
             root.showPassiveNotification(KI18n.i18nc("@info", "Terminal output changed or named buffers are unavailable in this pane."));
             return;
         }
-        const text = dialog.selectedText();
+        const text = current.entry.text;
         if (text.length === 0 || text.length > 32768) {
             root.showPassiveNotification(KI18n.i18nc("@info", "The joined targets are empty or exceed the 32,768-character named-buffer limit."));
             return;
@@ -891,9 +1122,12 @@ Kirigami.AbstractApplicationWindow {
         dialog.close();
         const saveDialog = quickSelectBufferSaveLoader.load() as QuickSelectBufferSaveDialog;
         saveDialog.targetSession = targetSession;
-        saveDialog.selectedEntries = selected;
+        saveDialog.selectedEntries = current.entries;
         saveDialog.reviewedText = text;
         saveDialog.reviewedContext = targetSession.contextRevision;
+        saveDialog.selectedJoiner = dialog.selectedJoiner;
+        saveDialog.selectedIndex = dialog.selectedIndex;
+        saveDialog.selectedTrailingSpace = dialog.selectedTrailingSpace;
         saveDialog.bufferName = "";
         saveDialog.open();
     }
@@ -901,15 +1135,18 @@ Kirigami.AbstractApplicationWindow {
     function saveQuickSelectBatchBuffer(dialog): void {
         const targetSession = dialog.targetSession;
         const selected = dialog.selectedEntries;
+        const expected = { text: dialog.reviewedText, captures: root.quickSelectBatchActionEntry(selected, dialog.selectedJoiner,
+                                                                                                 dialog.selectedIndex, dialog.selectedTrailingSpace)?.captures ?? {} };
+        const current = targetSession === root.currentSession
+            ? root.quickSelectCurrentBatch(selected, dialog.selectedJoiner, dialog.selectedIndex, dialog.selectedTrailingSpace, expected) : null;
         if (!targetSession || targetSession !== root.currentSession || targetSession.contextRevision !== dialog.reviewedContext
-            || targetSession.privatePane || targetSession.privilegeBoundary || selected.length === 0
-            || selected.some(entry => !root.terminal.selectTextHint(entry))) {
+            || targetSession.privatePane || targetSession.privilegeBoundary || !current) {
             dialog.reject();
             root.showPassiveNotification(KI18n.i18nc("@info", "The target context changed. Review the selected targets again."));
             return;
         }
         const bufferName = dialog.bufferName;
-        if (!root.desktopIntegration.storeQuickSelectBuffer(bufferName, dialog.reviewedText)) {
+        if (!root.desktopIntegration.storeQuickSelectBuffer(bufferName, current.entry.text)) {
             root.showPassiveNotification(KI18n.i18nc("@info", "The buffer name is invalid, the joined text is too large, or the named-buffer capacity is full."));
             return;
         }
@@ -1046,7 +1283,8 @@ Kirigami.AbstractApplicationWindow {
         if (action === root.windowActions?.workspacesAction) return KI18n.i18nc("@info:keywords", "layout session save restore workspace template");
         if (action === root.windowActions?.previousWorkspaceAction) return KI18n.i18nc("@info:keywords", "workspace switch previous running session group");
         if (action === root.windowActions?.paneHistoryAction) return KI18n.i18nc("@info:keywords", "search all terminal output history panes");
-        if (action === root.windowActions?.groupInputAction) return KI18n.i18nc("@info:keywords", "broadcast multi paste selected terminals");
+        if (action === root.windowActions?.groupInputAction) return KI18n.i18nc("@info:keywords", "broadcast multi paste synchronized keystrokes pause resume stop selected panes");
+        if (action === root.windowActions?.stopInputBroadcastAction) return KI18n.i18nc("@info:keywords", "emergency stop cancel broadcast synchronized keyboard input panes");
         if (action === root.windowActions?.privatePaneAction) return KI18n.i18nc("@info:keywords", "privacy sensitive exclude history automation");
         if (action === root.windowActions?.toggleBackgroundOpacityAction) return KI18n.i18nc("@info:keywords", "transparency opaque background opacity profile appearance toggle");
         if (action === root.windowActions?.gettingStartedAction) return KI18n.i18nc("@info:keywords", "welcome first run tutorial onboarding basics tabs panes keyboard shortcuts");
@@ -1237,7 +1475,8 @@ Kirigami.AbstractApplicationWindow {
             [root.windowActions?.localSystemAction, KI18n.i18nc("@info", "Read local memory, volume, load and process snapshots. Process details exclude command-line arguments and environments; these are not remote server metrics."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.workflowTransferAction, KI18n.i18nc("@info", "Export snippets, SSH bookmarks, serial profiles, watches or runbooks as local JSON. Review and select exact additions or replacements. Import does not run commands or arm rules."), "workspace-tools.md#portable-reviewed-workflows"],
             [root.windowActions?.paneHistoryAction, KI18n.i18nc("@info", "Search full retained history across every open window or one window. Use case, whole word, regex and a marked command range, then preview and open an exact numbered match. Recent mode samples a smaller snapshot. Private and alternate-screen panes are excluded."), "workspace-tools.md#search-and-pane-privacy"],
-            [root.windowActions?.groupInputAction, KI18n.i18nc("@info", "Select recipients explicitly and paste one line to recognized idle local shells. No Enter and no live keyboard broadcast. Private, remote or busy panes are excluded."), "workspace-tools.md#search-and-pane-privacy"],
+            [root.windowActions?.groupInputAction, KI18n.i18nc("@info", "Review exact local recipients for one-shot paste or command submission, or start live keystroke broadcast with the focused pane selected. Connected SSH sessions can join live broadcast after endpoint and remote-state acknowledgement. Live broadcast can run commands immediately; it has Pause, Resume, Change Recipients and Stop controls."), "workspace-tools.md#search-and-pane-privacy"],
+            [root.windowActions?.stopInputBroadcastAction, KI18n.i18nc("@info", "Immediately stop synchronized keyboard input to every other selected pane. Available while a broadcast is active and bound to Ctrl+Shift+Backspace."), "workspace-tools.md#search-and-pane-privacy"],
             [root.windowActions?.privatePaneAction, KI18n.i18nc("@info", "Private panes are excluded from cross-pane tools, automated capture, saved layouts and crash checkpoints. Enabling privacy also clears marks, output rules, the command timeline and captured output, stops recording and sharing, and leaves shell history, clipboard and saved recordings intact."), "workspace-tools.md#search-and-pane-privacy"],
             [root.windowActions?.toggleBackgroundOpacityAction, KI18n.i18nc("@info", "Temporarily make this pane opaque, then restore its launch preset or application opacity. This does not change saved settings."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.defaultFontSizeAction, KI18n.i18nc("@info", "Choose the default font size for windows, tabs and panes in Appearance. Keep the system font family or choose your own. Use System Size follows desktop size changes again."), "workspace-tools.md#font-and-window-size"],
@@ -2510,6 +2749,7 @@ Kirigami.AbstractApplicationWindow {
         Controls.MenuItem { action: paneActions?.focusDivider; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.focusDivider) }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: root.windowActions?.groupInputAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.groupInputAction) }
+        Controls.MenuItem { action: root.windowActions?.stopInputBroadcastAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.stopInputBroadcastAction) }
         Controls.MenuItem { action: root.windowActions?.privatePaneAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.privatePaneAction) }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: paneActions?.moveToTab; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.moveToTab) }
@@ -2736,6 +2976,7 @@ Kirigami.AbstractApplicationWindow {
                 NativeMenuItem { action: paneActions?.focusDivider; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.focusDivider) }
                 Platform.MenuSeparator {}
                 NativeMenuItem { action: root.windowActions?.groupInputAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.groupInputAction) }
+                NativeMenuItem { action: root.windowActions?.stopInputBroadcastAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.stopInputBroadcastAction) }
                 NativeMenuItem { action: root.windowActions?.privatePaneAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.privatePaneAction) }
                 Platform.MenuSeparator {}
                 NativeMenuItem { action: paneActions?.moveToTab; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.moveToTab) }
@@ -3244,6 +3485,55 @@ Kirigami.AbstractApplicationWindow {
                             Kirigami.Action {
                                 text: KI18n.i18nc("@action", "Dismiss")
                                 onTriggered: root.dismissGettingStarted()
+                            }
+                        ]
+                    }
+                }
+
+                Loader {
+                    id: inputBroadcastStatusLoader
+                    objectName: "inputBroadcastStatusLoader"
+                    Layout.fillWidth: true
+                    visible: root.sessionModel.inputBroadcastActive || root.sessionModel.inputBroadcastStatus.length > 0
+                    active: (root.sessionModel.inputBroadcastActive || root.sessionModel.inputBroadcastStatus.length > 0) || item !== null
+                    sourceComponent: Kirigami.InlineMessage {
+                        objectName: "inputBroadcastStatusMessage"
+                        visible: root.sessionModel.inputBroadcastActive || root.sessionModel.inputBroadcastStatus.length > 0
+                        type: root.sessionModel.inputBroadcastPaused ? Kirigami.MessageType.Warning
+                            : root.sessionModel.inputBroadcastActive ? Kirigami.MessageType.Information : Kirigami.MessageType.Error
+                        text: root.sessionModel.inputBroadcastActive
+                            ? root.sessionModel.inputBroadcastStatus + " "
+                                + KI18n.i18nc("@info", "Recipients: %1", root.inputBroadcastRecipientSummary)
+                            : root.sessionModel.inputBroadcastStatus
+                        Accessible.role: Accessible.StatusBar
+                        Accessible.name: text
+                        onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+                        actions: [
+                            Kirigami.Action {
+                                text: root.sessionModel.inputBroadcastPaused
+                                    ? KI18n.i18nc("@action", "Resume")
+                                    : KI18n.i18nc("@action", "Pause")
+                                visible: root.sessionModel.inputBroadcastActive
+                                onTriggered: root.sessionModel.inputBroadcastPaused
+                                    ? root.sessionModel.resumeInputBroadcast() : root.sessionModel.pauseInputBroadcast()
+                            },
+                            Kirigami.Action {
+                                text: KI18n.i18nc("@action", "Change Recipients")
+                                visible: root.sessionModel.inputBroadcastActive
+                                onTriggered: {
+                                    root.sessionModel.pauseInputBroadcast();
+                                    groupInputDialog.load().open();
+                                }
+                            },
+                            Kirigami.Action {
+                                text: KI18n.i18nc("@action", "Stop Broadcast")
+                                visible: root.sessionModel.inputBroadcastActive
+                                onTriggered: root.sessionModel.stopInputBroadcast()
+                            },
+                            Kirigami.Action {
+                                text: KI18n.i18nc("@action", "Dismiss")
+                                visible: !root.sessionModel.inputBroadcastActive
+                                onTriggered: root.sessionModel.stopInputBroadcast("")
                             }
                         ]
                     }
@@ -4835,6 +5125,7 @@ Kirigami.AbstractApplicationWindow {
         property var targetUrl: null
         property string program: ""
         property var commandArguments: []
+        property string handlerPayload: ""
         property string bufferName: ""
 
         parent: Controls.Overlay.overlay
@@ -4848,14 +5139,15 @@ Kirigami.AbstractApplicationWindow {
                 objectName: "runReviewedQuickSelectActionButton"
                 text: quickSelectActionDialog.actionKind === "url" ? KI18n.i18nc("@action:button", "Open URL")
                     : quickSelectActionDialog.actionKind === "command" ? KI18n.i18nc("@action:button", "Run Command")
+                    : quickSelectActionDialog.actionKind === "handler" ? KI18n.i18nc("@action:button", "Run Handler")
                     : quickSelectActionDialog.actionKind === "primary" ? KI18n.i18nc("@action:button", "Copy to Primary Selection")
                     : quickSelectActionDialog.actionKind === "clipboard" ? KI18n.i18nc("@action:button", "Copy to Clipboard")
                     : KI18n.i18nc("@action:button", "Save Named Buffer")
-                icon.name: quickSelectActionDialog.actionKind === "command" ? "system-run"
+                icon.name: ["command", "handler"].includes(quickSelectActionDialog.actionKind) ? "system-run"
                     : quickSelectActionDialog.actionKind === "buffer" ? "document-save" : "edit-copy"
                 enabled: quickSelectActionDialog.targetSession === root.currentSession && !root.desktopIntegration.windowBlocked
                     && (quickSelectActionDialog.actionKind === "url" ? !!quickSelectActionDialog.targetUrl
-                        : quickSelectActionDialog.actionKind === "command" ? quickSelectActionDialog.program.length > 0 : true)
+                        : ["command", "handler"].includes(quickSelectActionDialog.actionKind) ? quickSelectActionDialog.program.length > 0 : true)
 
                 onTriggered: root.openQuickSelectAction(quickSelectActionDialog)
             }
@@ -4882,7 +5174,7 @@ Kirigami.AbstractApplicationWindow {
             Controls.Label {
                 objectName: "quickSelectActionTarget"
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@label", "Selected target: %1", quickSelectActionDialog.entry?.text ?? "")
+                text: KI18n.i18nc("@label", "Selected target: %1", TextFormatting.escapeBidiControls(quickSelectActionDialog.entry?.text ?? ""))
                 textFormat: Text.PlainText
                 wrapMode: Text.WrapAnywhere
                 Accessible.name: text
@@ -4901,11 +5193,35 @@ Kirigami.AbstractApplicationWindow {
             Controls.Label {
                 objectName: "quickSelectActionResolvedCommand"
                 Layout.fillWidth: true
-                visible: quickSelectActionDialog.actionKind === "command"
-                text: KI18n.i18nc("@label", "Program and arguments: %1", JSON.stringify([quickSelectActionDialog.program].concat(quickSelectActionDialog.commandArguments)))
+                visible: ["command", "handler"].includes(quickSelectActionDialog.actionKind)
+                text: quickSelectActionDialog.actionKind === "handler"
+                    ? KI18n.i18nc("@label", "Handler program and arguments: %1", JSON.stringify([quickSelectActionDialog.program].concat(quickSelectActionDialog.commandArguments)))
+                    : KI18n.i18nc("@label", "Program and arguments: %1", JSON.stringify([quickSelectActionDialog.program].concat(quickSelectActionDialog.commandArguments)))
                 textFormat: Text.PlainText
                 wrapMode: Text.WrapAnywhere
                 Accessible.name: text
+            }
+
+            Controls.Label {
+                Layout.fillWidth: true
+                visible: quickSelectActionDialog.actionKind === "handler"
+                text: KI18n.i18nc("@info", "After you confirm, kwiNG sends the reviewed JSON to this program’s standard input. It contains each selected target, type, screen position, optional link destination and custom pattern index, and named captures. Use only a program you trust. No shell is used; handlers are unavailable in private or privileged panes.")
+                wrapMode: Text.WordWrap
+            }
+
+            Controls.ScrollView {
+                objectName: "quickSelectHandlerPayloadReview"
+                Layout.fillWidth: true
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 8
+                visible: quickSelectActionDialog.actionKind === "handler"
+                Controls.TextArea {
+                    text: quickSelectActionDialog.handlerPayload
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.WrapAnywhere
+                    readOnly: true
+                    selectByMouse: true
+                    Accessible.name: KI18n.i18nc("@label", "Exact JSON sent to the handler")
+                }
             }
 
             Controls.Label {
@@ -4940,6 +5256,7 @@ Kirigami.AbstractApplicationWindow {
             targetUrl = null;
             program = "";
             commandArguments = [];
+            handlerPayload = "";
             bufferName = "";
             root.focusTerminal();
         }
@@ -4960,11 +5277,13 @@ Kirigami.AbstractApplicationWindow {
 
         width: ListView.view.width
         text: modelData.name
-        enabled: modelData.kind !== "buffer"
+        enabled: !["buffer", "handler"].includes(modelData.kind)
             || (!ownerDialog.targetSession?.privatePane && !ownerDialog.targetSession?.privilegeBoundary)
         checked: ownerDialog.selectedActionNames.includes(modelData.name)
         Accessible.description: enabled ? root.quickSelectActionSummary(modelData)
-            : KI18n.i18nc("@info:accessibility", "Named buffers are unavailable in private or privileged panes.")
+            : modelData.kind === "handler"
+                ? KI18n.i18nc("@info:accessibility", "Custom handlers are unavailable in private or privileged panes.")
+                : KI18n.i18nc("@info:accessibility", "Named buffers are unavailable in private or privileged panes.")
         contentItem: ColumnLayout {
             spacing: Kirigami.Units.smallSpacing
             Controls.Label {
@@ -4993,6 +5312,15 @@ Kirigami.AbstractApplicationWindow {
         property var entry: null
         property var actionEntries: []
         property var selectedActionNames: []
+        property var batchEntries: []
+        property string batchJoiner: "newline"
+        property int batchSelectedIndex: 1
+        property string batchTrailingSpace: "auto"
+        property string actionDefinitionSignature: ""
+        readonly property string selectedHandlerPayload: {
+            const selected = actionEntries.find(action => action.kind === "handler" && selectedActionNames.includes(action.name));
+            return selected?.handlerPayload ?? "";
+        }
 
         function setActionSelected(name: string, selected: bool): void {
             if (selected) {
@@ -5007,13 +5335,17 @@ Kirigami.AbstractApplicationWindow {
         height: Math.min(Kirigami.Units.gridUnit * 28, parent.height - topMargin - bottomMargin)
         preferredWidth: Kirigami.Units.gridUnit * 42
         closePolicy: Controls.Popup.CloseOnEscape
-        title: KI18n.i18nc("@title:window", "Review Quick Select Actions")
+        title: batchEntries.length > 0
+            ? KI18n.i18nc("@title:window", "Review Actions for Selected Targets")
+            : KI18n.i18nc("@title:window", "Review Quick Select Actions")
         footer: PromptDialogFooter {
             onRejected: quickSelectMultiActionDialog.reject()
 
             action: Kirigami.Action {
                 objectName: "runReviewedQuickSelectActionsButton"
-                text: KI18n.i18nc("@action:button", "Run Selected Actions")
+                text: quickSelectMultiActionDialog.batchEntries.length > 0
+                    ? KI18n.i18nc("@action:button", "Run on Selected Targets")
+                    : KI18n.i18nc("@action:button", "Run Selected Actions")
                 icon.name: "system-run"
                 enabled: quickSelectMultiActionDialog.targetSession === root.currentSession
                     && quickSelectMultiActionDialog.selectedActionNames.length > 0 && !root.desktopIntegration.windowBlocked
@@ -5027,14 +5359,19 @@ Kirigami.AbstractApplicationWindow {
 
             Controls.Label {
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@info", "Choose actions for this target. Each destination or direct command argument is shown below. Actions run in settings order; earlier effects remain if a later action fails.")
+                text: quickSelectMultiActionDialog.batchEntries.length > 0
+                    ? KI18n.i18nc("@info", "Choose destinations for the reviewed joined target batch. Template actions appear only when their referenced captures are available for every selected target; a handler receives each target’s own captures. Each action runs once in settings order; earlier effects remain if a later action fails.")
+                    : KI18n.i18nc("@info", "Choose actions for this target. Destinations, direct command arguments and handler programs are shown below. Actions run in settings order; earlier effects remain if a later action fails.")
                 wrapMode: Text.WordWrap
             }
 
             Controls.Label {
                 objectName: "quickSelectMultiActionTarget"
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@label", "Selected target: %1", TextFormatting.escapeBidiControls(quickSelectMultiActionDialog.entry?.text ?? ""))
+                text: quickSelectMultiActionDialog.batchEntries.length > 0
+                    ? KI18n.i18nc("@label", "Joined text for %1 selected targets: %2", quickSelectMultiActionDialog.batchEntries.length,
+                                  TextFormatting.escapeBidiControls(quickSelectMultiActionDialog.entry?.text ?? ""))
+                    : KI18n.i18nc("@label", "Selected target: %1", TextFormatting.escapeBidiControls(quickSelectMultiActionDialog.entry?.text ?? ""))
                 textFormat: Text.PlainText
                 wrapMode: Text.WrapAnywhere
                 Accessible.name: text
@@ -5044,13 +5381,29 @@ Kirigami.AbstractApplicationWindow {
                 id: quickSelectMultiActionList
                 objectName: "quickSelectMultiActionList"
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(Kirigami.Units.gridUnit * 18, Math.max(Kirigami.Units.gridUnit * 6, contentHeight))
+                Layout.preferredHeight: Math.min(Kirigami.Units.gridUnit * (quickSelectMultiActionDialog.selectedHandlerPayload.length > 0 ? 12 : 18),
+                                                 Math.max(Kirigami.Units.gridUnit * 6, contentHeight))
                 clip: true
                 model: quickSelectMultiActionDialog.actionEntries
                 delegate: QuickSelectMultiActionDelegate {
                     ownerDialog: quickSelectMultiActionDialog
                 }
                 Controls.ScrollBar.vertical: Controls.ScrollBar {}
+            }
+
+            Controls.ScrollView {
+                objectName: "quickSelectMultiHandlerPayloadReview"
+                Layout.fillWidth: true
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 6
+                visible: quickSelectMultiActionDialog.selectedHandlerPayload.length > 0
+                Controls.TextArea {
+                    text: quickSelectMultiActionDialog.selectedHandlerPayload
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.WrapAnywhere
+                    readOnly: true
+                    selectByMouse: true
+                    Accessible.name: KI18n.i18nc("@label", "Exact JSON sent to the selected handler")
+                }
             }
         }
 
@@ -5059,6 +5412,11 @@ Kirigami.AbstractApplicationWindow {
             entry = null;
             actionEntries = [];
             selectedActionNames = [];
+            batchEntries = [];
+            batchJoiner = "newline";
+            batchSelectedIndex = 1;
+            batchTrailingSpace = "auto";
+            actionDefinitionSignature = "";
             root.focusTerminal();
         }
     }
@@ -5071,6 +5429,9 @@ Kirigami.AbstractApplicationWindow {
         property var selectedEntries: []
         property string reviewedText: ""
         property string reviewedContext: ""
+        property string selectedJoiner: "newline"
+        property int selectedIndex: 1
+        property string selectedTrailingSpace: "auto"
         property alias bufferName: quickSelectBufferSaveName.text
         readonly property bool validBufferName: /^[A-Za-z0-9_-]{1,64}$/.test(bufferName)
 
@@ -5143,6 +5504,9 @@ Kirigami.AbstractApplicationWindow {
             selectedEntries = [];
             reviewedText = "";
             reviewedContext = "";
+            selectedJoiner = "newline";
+            selectedIndex = 1;
+            selectedTrailingSpace = "auto";
             bufferName = "";
             root.focusTerminal();
         }
@@ -5351,6 +5715,16 @@ Kirigami.AbstractApplicationWindow {
                             text: KI18n.i18nc("@action:menu", "Copy Selected to Primary Selection")
                             icon.name: "edit-copy"
                             onTriggered: root.copyQuickSelectBatchToPrimary(quickSelectDialog)
+                        }
+
+                        Controls.MenuItem {
+                            objectName: "runQuickSelectBatchActionsButton"
+                            text: KI18n.i18nc("@action:menu", "Run Actions on Selected…")
+                            icon.name: "system-run"
+                            visible: quickSelectDialog.actions.length > 0
+                            enabled: quickSelectDialog.targetSession === root.currentSession
+                                && !root.desktopIntegration.windowBlocked
+                            onTriggered: root.reviewQuickSelectBatchActions(quickSelectDialog)
                         }
 
                         Controls.MenuItem {

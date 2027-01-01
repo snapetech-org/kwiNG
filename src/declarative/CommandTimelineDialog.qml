@@ -78,7 +78,8 @@ Controls.Dialog {
         function onPrivatePaneChanged(): void { if (dialog.visible) dialog.refresh(); }
     }
     Connections {
-        target: dialog.session?.settings
+        target: dialog.session ? dialog.session.settings : null
+        ignoreUnknownSignals: true
         function onCommandHistoryChanged(): void { if (dialog.visible) { dialog.selectedId = ""; dialog.refresh(); } }
         function onPersistCommandHistoryChanged(): void {
             persistHistory.checked = dialog.session?.settings?.persistCommandHistory ?? false;

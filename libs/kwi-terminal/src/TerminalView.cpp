@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Eike Hein <hein@kde.org>
 // SPDX-License-Identifier: LGPL-2.1-only OR LGPL-3.0-only OR LicenseRef-KDE-Accepted-LGPL
 
-#include "TerminalView.h"
+#include "QuickSelectMatcher_p.h"
 #include "SessionEvents_p.h"
 #include "TerminalColors.h"
+#include "TerminalView.h"
 #include "TerminalSearch.h"
 #include <FontMetrics.h>
 #include <PreeditLayout.h>
@@ -15,6 +16,7 @@
 #include <KModifierKeyInfo>
 #include <KShell>
 #include <KUrlMimeData>
+#include <QByteArray>
 #include <QClipboard>
 #include <QCursor>
 #include <QDir>
@@ -88,6 +90,57 @@ struct TextLink {
     QUrl url;
     QString label;
 };
+
+struct QuickSelectVisibleSnapshot {
+    QString text;
+    QVector<QPoint> cells;
+};
+
+QuickSelectVisibleSnapshot quickSelectVisibleSnapshot(const GhosttyQt::Frame &frame, bool firstRowContinuation)
+{
+    QuickSelectVisibleSnapshot snapshot;
+    QString line;
+    QVector<QPoint> lineCells;
+    bool skipFirstLine{firstRowContinuation};
+    auto finishLine = [&](bool appendNewline) {
+        if (skipFirstLine) {
+            skipFirstLine = false;
+            line.clear();
+            lineCells.clear();
+            return;
+        }
+        snapshot.text += line;
+        snapshot.cells += lineCells;
+        if (appendNewline) {
+            snapshot.text += QLatin1Char('\n');
+            snapshot.cells.append(QPoint{-1, -1});
+        }
+        line.clear();
+        lineCells.clear();
+    };
+
+    for (qsizetype y{0}; y < frame.rows.size(); ++y) {
+        const auto &row = frame.rows.at(y);
+        for (qsizetype x{0}; x < row.size(); ++x) {
+            const auto &cell = row.at(x);
+            if (cell.width == 0) {
+                continue;
+            }
+            const QString text{cell.text.isEmpty() ? QStringLiteral(" ") : cell.text};
+            line += text;
+            for (qsizetype i{0}; i < text.size(); ++i) {
+                lineCells.append(QPoint{static_cast<int>(x), static_cast<int>(y)});
+            }
+        }
+        if (y >= frame.rowWrapped.size() || !frame.rowWrapped.at(y)) {
+            finishLine(y + 1 < frame.rows.size());
+        }
+    }
+    if (!line.isEmpty()) {
+        finishLine(false);
+    }
+    return snapshot;
+}
 
 QString trimLinkPunctuation(QString text)
 {
@@ -1371,6 +1424,7 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
         QString text;
         int patternIndex{0};
         QUrl destination;
+        QVariantMap captures;
     };
 
     static const QRegularExpression urlPattern{
@@ -1540,8 +1594,27 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
                     const bool overlaps = std::any_of(matches.cbegin(), matches.cend(), [start, length](const Match &other) {
                         return start < other.start + other.length && other.start < start + length;
                     });
-                    if (!overlaps) {
-                        matches.append({start, length, QStringLiteral("custom"), text, patternIndex});
+                    QVariantMap captures;
+                    const QStringList captureNames{pattern.namedCaptureGroups()};
+                    bool capturesValid{captureNames.size() <= 17}; // QRegularExpression includes the empty group-zero name.
+                    qsizetype captureBytes{0};
+                    for (qsizetype captureIndex{1}; capturesValid && captureIndex < captureNames.size(); ++captureIndex) {
+                        const QString &captureName{captureNames.at(captureIndex)};
+                        if (captureName.isEmpty()) {
+                            continue;
+                        }
+                        const QString capture{match.captured(captureName)};
+                        captureBytes += capture.toUtf8().size();
+                        if (capture.contains(QChar::Null) || capture.size() > 4096 || captureBytes > 8192) {
+                            capturesValid = false;
+                            break;
+                        }
+                        captures.insert(captureName, capture);
+                    }
+                    if (!overlaps && capturesValid) {
+                        Match custom{start, length, QStringLiteral("custom"), text, patternIndex};
+                        custom.captures = std::move(captures);
+                        matches.append(std::move(custom));
                     }
                 }
             }
@@ -1569,6 +1642,9 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
             };
             if (match.patternIndex > 0) {
                 hint.insert(QStringLiteral("patternIndex"), match.patternIndex);
+            }
+            if (!match.captures.isEmpty()) {
+                hint.insert(QStringLiteral("captures"), match.captures);
             }
 
             if (!match.destination.isEmpty()) {
@@ -1621,6 +1697,118 @@ QVariantList TerminalView::quickSelectHints(bool includeWords, const QString &cu
     }
 
     return hints;
+}
+
+QString TerminalView::quickSelectMatcherText(QString *frameRevision) const
+{
+    if (frameRevision) {
+        *frameRevision = QString::number(m_frameRevision);
+    }
+    if (!m_session || !m_session->terminal() || m_frame.rows.isEmpty()) {
+        return {};
+    }
+    return quickSelectVisibleSnapshot(m_frame, m_frame.firstRowContinuation).text;
+}
+
+bool TerminalView::quickSelectMatcherHints(const QByteArray &response,
+                                           const QString &expectedFrameRevision,
+                                           QVariantList *hints,
+                                           QString *error) const
+{
+    if (hints) {
+        hints->clear();
+    }
+    if (error) {
+        error->clear();
+    }
+    if (!m_session || !m_session->terminal() || expectedFrameRevision != QString::number(m_frameRevision)) {
+        if (error) {
+            *error = QStringLiteral("Terminal output changed while the matcher was running. Open Quick Select again.");
+        }
+        return false;
+    }
+
+    const QuickSelectVisibleSnapshot snapshot{quickSelectVisibleSnapshot(m_frame, m_frame.firstRowContinuation)};
+    QVector<qsizetype> scalarOffsets;
+    scalarOffsets.reserve(snapshot.text.size() + 1);
+    for (qsizetype offset{0}; offset < snapshot.text.size(); ++offset) {
+        scalarOffsets.append(offset);
+        if (snapshot.text.at(offset).isHighSurrogate() && offset + 1 < snapshot.text.size() && snapshot.text.at(offset + 1).isLowSurrogate()) {
+            ++offset;
+        }
+    }
+    scalarOffsets.append(snapshot.text.size());
+    const QuickSelectMatcherParseResult parsed{parseQuickSelectMatcherResponse(response, scalarOffsets.size() - 1)};
+    if (!parsed.valid) {
+        if (error) {
+            *error = parsed.error;
+        }
+        return false;
+    }
+
+    if (!hints) {
+        return true;
+    }
+    hints->reserve(parsed.matches.size());
+    for (qsizetype index{0}; index < parsed.matches.size(); ++index) {
+        const QuickSelectMatcherMatch &match{parsed.matches.at(index)};
+        const qsizetype start{scalarOffsets.at(match.start)};
+        const qsizetype end{scalarOffsets.at(match.end)};
+        if (start >= end || end > snapshot.cells.size()) {
+            if (error) {
+                *error = QStringLiteral("Matcher offsets do not map to visible terminal cells.");
+            }
+            hints->clear();
+            return false;
+        }
+        const QPoint first{snapshot.cells.at(start)};
+        const QPoint last{snapshot.cells.at(end - 1)};
+        if (first.x() < 0 || first.y() < 0 || last.x() < 0 || last.y() < 0 || first.y() > last.y()) {
+            if (error) {
+                *error = QStringLiteral("Matcher ranges must begin and end on visible terminal characters.");
+            }
+            hints->clear();
+            return false;
+        }
+        const qsizetype scalarCount{scalarOffsets.size() - 1};
+        const bool splitsFirstCell{match.start > 0 && snapshot.cells.at(scalarOffsets.at(match.start - 1)) == first};
+        const bool splitsLastCell{match.end < scalarCount && snapshot.cells.at(scalarOffsets.at(match.end)) == last};
+        if (splitsFirstCell || splitsLastCell) {
+            if (error) {
+                *error = QStringLiteral("Matcher ranges cannot split a terminal grapheme cell.");
+            }
+            hints->clear();
+            return false;
+        }
+        const QString text{snapshot.text.mid(start, end - start)};
+        if (text.isEmpty() || text.contains(QChar::Null)) {
+            if (error) {
+                *error = QStringLiteral("Matcher ranges cannot be empty or contain NUL characters.");
+            }
+            hints->clear();
+            return false;
+        }
+
+        QVariantMap hint{
+            {QStringLiteral("text"), text},
+            {QStringLiteral("kind"), QStringLiteral("custom")},
+            {QStringLiteral("startColumn"), first.x()},
+            {QStringLiteral("startRow"), first.y()},
+            {QStringLiteral("endColumn"), last.x()},
+            {QStringLiteral("endRow"), last.y()},
+            {QStringLiteral("revision"), expectedFrameRevision},
+            {QStringLiteral("matcherScript"), true},
+            {QStringLiteral("patternIndex"), static_cast<int>(index + 1)},
+        };
+        if (!match.captures.isEmpty()) {
+            hint.insert(QStringLiteral("captures"), match.captures);
+        }
+        if (!match.metadata.isEmpty()) {
+            hint.insert(QStringLiteral("metadata"), match.metadata);
+        }
+        hints->append(hint);
+    }
+    return true;
 }
 
 bool TerminalView::selectTextHint(const QVariantMap &hint)
@@ -1908,7 +2096,7 @@ void TerminalView::encodeKey(QKeyEvent *event)
         {.capsLock = modifierKeyInfo()->isKeyLocked(Qt::Key_CapsLock), .numLock = modifierKeyInfo()->isKeyLocked(Qt::Key_NumLock)});
 
     if (!output.isEmpty()) {
-        m_session->sendInteractiveInput(output);
+        m_session->sendInteractiveInput(output, true);
 
         if (event->type() != QEvent::KeyRelease) {
             m_session->terminal()->scrollBottom();
@@ -2173,7 +2361,7 @@ void TerminalView::inputMethodEvent(QInputMethodEvent *event)
     }
 
     if (!event->commitString().isEmpty()) {
-        m_session->sendInteractiveInput(event->commitString().toUtf8());
+        m_session->sendInteractiveInput(event->commitString().toUtf8(), true);
     }
 
     if (!event->commitString().isEmpty() || !event->preeditString().isEmpty()) {

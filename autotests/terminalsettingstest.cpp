@@ -40,6 +40,7 @@ private Q_SLOTS:
     void quickSelectAlphabetPersistsAndValidates();
     void quickSelectHintOffsetPersistsAndResets();
     void quickSelectActionsPersistValidateAndMigrate();
+    void quickSelectMatcherPersistsAndValidates();
     void persistentClipboardHistoryIsOptInBoundedAndErased();
     void persistentCommandHistoryIsOptInBoundedAndErased();
     void commandHistoryScopesAndLegacyMigration();
@@ -296,6 +297,8 @@ void TerminalSettingsTest::quickSelectActionsPersistValidateAndMigrate()
     TerminalSettings settings;
     QCOMPARE(settings.quickSelectActions(), QString{});
     QVERIFY(settings.quickSelectActionsError(QStringLiteral("Search = https://search.example/?q={{target}}")).isEmpty());
+    QVERIFY(settings.quickSelectActionsError(QStringLiteral("Issue = https://issues.example/{{target}}?owner={{group:owner}}")).isEmpty());
+    QVERIFY(!settings.quickSelectActionsError(QStringLiteral("Issue = https://issues.example/{{target}}?owner={{group:bad-name}}")).isEmpty());
     QVERIFY(!settings.quickSelectActionsError(QStringLiteral("Search = https://user:pass@example.test/?q={{target}}")).isEmpty());
     QVERIFY(!settings.quickSelectActionsError(QString(32769, QLatin1Char('x'))).isEmpty());
 
@@ -323,6 +326,29 @@ void TerminalSettingsTest::quickSelectActionsPersistValidateAndMigrate()
     QVERIFY(legacy.saveChanges());
     TerminalSettings migrated;
     QCOMPARE(migrated.quickSelectActions(), QStringLiteral("Browser action = https://search.example/?q={{target}}"));
+}
+
+void TerminalSettingsTest::quickSelectMatcherPersistsAndValidates()
+{
+    TerminalSettings settings;
+    QCOMPARE(settings.quickSelectMatcher(), QString{});
+    QVERIFY(settings.quickSelectMatcherError(QStringLiteral("python3 ~/.config/kwi/matcher.py --mode issue" )).isEmpty());
+    QVERIFY(!settings.quickSelectMatcherError(QStringLiteral("\"\"" )).isEmpty());
+    QVERIFY(!settings.quickSelectMatcherError(QString(32769, QLatin1Char('x'))).isEmpty());
+
+    const QString command{QStringLiteral("python3 ~/.config/kwi/matcher.py --mode issue")};
+    QSignalSpy changed{&settings, &TerminalPreferences::quickSelectMatcherChanged};
+    settings.setQuickSelectMatcher(command);
+    QCOMPARE(changed.count(), 1);
+    QVERIFY(settings.saveChanges());
+
+    const KConfig file{QStringLiteral("kwingterminalrc"), KConfig::NoGlobals};
+    QCOMPARE(file.group(QStringLiteral("Appearance")).readEntry("QuickSelectMatcher"), command);
+    TerminalSettings reopened;
+    QCOMPARE(reopened.quickSelectMatcher(), command);
+    QVERIFY(reopened.canResetAppearance());
+    reopened.resetAppearanceDefaults();
+    QCOMPARE(reopened.quickSelectMatcher(), QString{});
 }
 
 void TerminalSettingsTest::persistentClipboardHistoryIsOptInBoundedAndErased()

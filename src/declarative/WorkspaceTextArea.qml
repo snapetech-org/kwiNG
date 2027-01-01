@@ -8,7 +8,12 @@ import org.kde.ki18n
 // Keep literal indentation available to editors and multiline drafts.
 Controls.TextArea {
     id: field
+    property int maximumLength: -1
     Accessible.description: readOnly ? "" : KI18n.i18nc("@info", "Tab moves focus. Ctrl+Tab inserts a tab.")
+    onTextChanged: {
+        if (field.maximumLength >= 0 && field.text.length > field.maximumLength)
+            field.remove(field.maximumLength, field.text.length);
+    }
     Keys.priority: Keys.BeforeItem
     Keys.onShortcutOverride: event => {
         if (!field.readOnly && event.key === Qt.Key_Tab && event.modifiers === Qt.ControlModifier)

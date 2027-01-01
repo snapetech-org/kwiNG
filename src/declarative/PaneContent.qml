@@ -19,13 +19,21 @@ FocusScope {
     property bool searchVisible: false
     property string searchText
     property var searchFilters: ({})
+    property string activeWorkgroupName: ""
     readonly property TerminalTab tab: workspace ? workspace.tab : null
     readonly property alias terminalPane: terminalPane
     readonly property bool selected: content.tab && content.tab.currentSession === session
-    readonly property var activePeerShortcuts: workspace ? workspace.sessions.activePeerShortcuts : []
-    readonly property var workgroupToolbarItems: workspace && session && activePeerShortcuts
-        ? workspace.sessions.workgroupToolbarItems(session) : []
+    property var workgroupToolbarItems: []
     property var usageGaugeState: workspace && session ? workspace.sessions.workgroupUsageGauge(session) : ({})
+
+    function refreshWorkgroupToolbarItems(): void {
+        activeWorkgroupName = workspace && session ? workspace.sessions.activeWorkgroup(session) : ""
+        workgroupToolbarItems = workspace && session ? workspace.sessions.workgroupToolbarItems(session) : []
+    }
+
+    Component.onCompleted: refreshWorkgroupToolbarItems()
+    onWorkspaceChanged: refreshWorkgroupToolbarItems()
+    onSessionChanged: refreshWorkgroupToolbarItems()
 
     parent: workspace ? workspace.holderFor(pane) : null
     anchors.fill: parent
@@ -44,8 +52,10 @@ FocusScope {
                 content.usageGaugeState = content.workspace.sessions.workgroupUsageGauge(content.session)
         }
         function onWorkgroupChanged(): void {
-            if (content.workspace)
+            if (content.workspace) {
+                content.refreshWorkgroupToolbarItems()
                 content.usageGaugeState = content.workspace.sessions.workgroupUsageGauge(content.session)
+            }
         }
     }
 
@@ -179,13 +189,12 @@ FocusScope {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: messages.bottom
-        visible: content.activePeerShortcuts && content.workspace && content.session
-            && content.workspace.sessions.activeWorkgroup(content.session).length > 0
-            && content.workgroupToolbarItems.length > 0
+        visible: content.activeWorkgroupName.length > 0 && toolbarItems.count > 0
         height: visible ? implicitHeight : 0
         spacing: Kirigami.Units.smallSpacing
 
         Repeater {
+            id: toolbarItems
             model: content.workgroupToolbarItems
             delegate: Item {
                 id: delegateItem
@@ -232,14 +241,14 @@ FocusScope {
                         : modelData === "auto-send-clippings" ? "mail-send"
                         : modelData === "ai-usage" ? "view-statistics" : ""
                     checkable: modelData === "auto-review" || modelData === "auto-send-clippings"
-                    checked: content.activePeerShortcuts && (modelData === "auto-review"
+                    checked: modelData === "auto-review"
                         ? content.workspace.sessions.workgroupAutoReviewWhenIdle(content.session)
                         : modelData === "auto-send-clippings"
-                            ? content.workspace.sessions.workgroupAutoSendClippingsWhenIdle(content.session) : false)
-                    enabled: content.activePeerShortcuts && (modelData === "auto-review"
+                            ? content.workspace.sessions.workgroupAutoSendClippingsWhenIdle(content.session) : false
+                    enabled: modelData === "auto-review"
                         ? content.workspace.sessions.canSetWorkgroupAutoReviewWhenIdle(content.session)
                         : modelData === "auto-send-clippings"
-                            ? content.workspace.sessions.canSetWorkgroupAutoSendClippingsWhenIdle(content.session) : true)
+                            ? content.workspace.sessions.canSetWorkgroupAutoSendClippingsWhenIdle(content.session) : true
                     Accessible.name: modelData === "git-navigator"
                         ? KI18n.i18nc("@action:button", "Open this Workgroup session's Git navigator")
                         : modelData === "clippings" ? KI18n.i18nc("@action:button", "Open shared Workgroup clippings")

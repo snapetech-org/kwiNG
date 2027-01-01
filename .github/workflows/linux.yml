@@ -205,7 +205,7 @@ jobs:
       - name: Core desktop and workflow qualification
         run: |
           ctest --test-dir build --output-on-failure \
-            -R '^(appstreamtest|clitest|containerparsingtest|containerregistrytest|launchsettingstest|terminalpresetstest|terminalsettingstest|windowmanager-applicationMenu|windowmanager-compactTabGeometry|windowmanager-privatePaneAutomation|windowmanager-fullWorkspaceHistorySearch|windowmanager-workflowDialogs|windowmanager-workspaceSetCrashRecovery|workflowfeatures|native-pty-transport|secure-envelope|native-activation)$'
+            -R '^(appstreamtest|clitest|containerparsingtest|containerregistrytest|launchsettingstest|terminalpresetstest|terminalsettingstest|windowmanager-applicationMenu|windowmanager-compactTabGeometry|windowmanager-privatePaneAutomation|windowmanager-fullWorkspaceHistorySearch|windowmanager-workflowDialogs|windowmanager-workspaceSetCrashRecovery|workspace-keyboard-(Basic|Fusion)|workflowfeatures|native-pty-transport|secure-envelope|native-activation)$'
           desktop-file-validate build/data/io.github.snapetech_org.kwing.desktop
           appstreamcli validate --no-net build/data/io.github.snapetech_org.kwing.metainfo.xml
       - name: Verify actual Qt relay client against isolated TLS server
@@ -263,6 +263,18 @@ jobs:
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software
         run: dbus-run-session -- env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$PWD/build/bin/sessionmodeltest" outputRulePrivacyAndCooldown
+      - name: Qualify guarded live input broadcast
+        if: success()
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: dbus-run-session -- env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$PWD/build/bin/sessionmodeltest" liveInputBroadcast
+      - name: Qualify pane-scoped notification profile settings
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: dbus-run-session -- env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$PWD/build/bin/sessionmodeltest" outputWatchNotificationProfileSettings
       - name: Verify live loopback SSH and graphical SFTP workflows
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bash autotests/fixtures/remote-workflows.sh build

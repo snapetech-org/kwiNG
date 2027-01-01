@@ -77,6 +77,7 @@ AC.ActionCollectionManager {
         text: KI18n.i18nc("@title:group", "Panes")
 
         AC.ActionData { name: "group_input"; text: KI18n.i18nc("@action", "Send Text to Selected Panes…"); icon.name: "edit-paste" }
+        AC.ActionData { name: "stop_input_broadcast"; text: KI18n.i18nc("@action", "Stop Live Input Broadcast"); icon.name: "process-stop"; defaultShortcut: "Ctrl+Shift+Backspace" }
         AC.ActionData { name: "split_right"; text: KI18n.i18nc("@action", "Split Right"); icon.name: "view-split-left-right"; defaultShortcut: "Ctrl+(" }
         AC.ActionData { name: "split_below"; text: KI18n.i18nc("@action", "Split Below"); icon.name: "view-split-top-bottom"; defaultShortcut: "Ctrl+)" }
         AC.ActionData { name: "split_automatically"; text: KI18n.i18nc("@action", "Split Automatically"); defaultShortcut: "Ctrl+*" }

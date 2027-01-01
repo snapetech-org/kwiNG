@@ -185,8 +185,12 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             : terminal() ? terminal()->workingDirectoryUrl() : QString{};
         m_localDirectoryBeforeChunk = commandHistoryDirectory();
         if (privatePane() || !m_outputWatchCoprocess || m_outputWatchCoprocessStopping || bytes.isEmpty()) return;
-        if (bytes.size() > MaxCoprocessPipeBytes
-            || m_outputWatchCoprocess->bytesToWrite() > MaxCoprocessPipeBytes - bytes.size()
+        const auto queuedBytes = m_outputWatchCoprocessPendingInput.size() + m_outputWatchCoprocess->bytesToWrite();
+        if (bytes.size() > MaxCoprocessPipeBytes || queuedBytes > MaxCoprocessPipeBytes - bytes.size()) {
+            stopOutputWatchCoprocess();
+        } else if (m_outputWatchCoprocess->state() == QProcess::Starting) {
+            m_outputWatchCoprocessPendingInput.append(bytes);
+        } else if (m_outputWatchCoprocess->state() != QProcess::Running
             || m_outputWatchCoprocess->write(bytes) != bytes.size()) {
             stopOutputWatchCoprocess();
         }
@@ -1320,7 +1324,8 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
                     const auto captures=regexWatchCaptures(rule.expression,m_ruleLine);
                     if(!captures.isEmpty()){
                         matches[index]={true,captures,
-                            rule.action==QStringLiteral("capture-output")?QString::fromUtf8(m_ruleLine):QString{}};
+                            rule.action==QStringLiteral("capture-output")||rule.action==QStringLiteral("annotate")
+                                ? QString::fromUtf8(m_ruleLine) : QString{}};
                         if(rule.instant)m_outputRules[index].instantFiredLine=true;
                     }
                 }
@@ -1340,7 +1345,8 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
                 const auto captures=regexWatchCaptures(rule.expression,m_ruleLine);
                 if(!captures.isEmpty()){
                     matches[index]={true,captures,
-                        rule.action==QStringLiteral("capture-output")?QString::fromUtf8(m_ruleLine):QString{}};
+                        rule.action==QStringLiteral("capture-output")||rule.action==QStringLiteral("annotate")
+                            ? QString::fromUtf8(m_ruleLine) : QString{}};
                     rule.instantFiredLine=true;
                 }
             }
@@ -1909,12 +1915,13 @@ bool TerminalSession::startOutputWatchCoprocess(const QString &command, const QS
     auto *process = new QProcess(this);
     process->setProcessChannelMode(QProcess::SeparateChannels);
     m_outputWatchCoprocess = process;
+    m_outputWatchCoprocessPendingInput.clear();
     m_outputWatchCoprocessSilent = silent;
     m_outputWatchCoprocessStopping = false;
     connect(process, &QProcess::started, this, [this, process] {
-        if (m_outputWatchCoprocess == process && m_outputWatchCoprocessSilent) {
-            setTerminalOutputSuppressed(true);
-        }
+        if (m_outputWatchCoprocess != process) return;
+        if (m_outputWatchCoprocessSilent) setTerminalOutputSuppressed(true);
+        flushOutputWatchCoprocessInput();
     });
     connect(process, &QProcess::readyReadStandardOutput, this, &TerminalSession::forwardOutputWatchCoprocessOutput);
     connect(process, &QProcess::readyReadStandardError, process, [process] {
@@ -1940,6 +1947,14 @@ bool TerminalSession::startOutputWatchCoprocess(const QString &command, const QS
     return true;
 }
 
+void TerminalSession::flushOutputWatchCoprocessInput()
+{
+    if (!m_outputWatchCoprocess || m_outputWatchCoprocessStopping
+        || m_outputWatchCoprocess->state() != QProcess::Running || m_outputWatchCoprocessPendingInput.isEmpty()) return;
+    const auto pending = std::exchange(m_outputWatchCoprocessPendingInput, {});
+    if (m_outputWatchCoprocess->write(pending) != pending.size()) stopOutputWatchCoprocess();
+}
+
 void TerminalSession::forwardOutputWatchCoprocessOutput()
 {
     if (!m_outputWatchCoprocess || m_outputWatchCoprocessStopping) return;
@@ -1955,6 +1970,7 @@ void TerminalSession::finishOutputWatchCoprocess()
 {
     if (!m_outputWatchCoprocess) return;
     m_outputWatchCoprocess = nullptr;
+    m_outputWatchCoprocessPendingInput.clear();
     m_outputWatchCoprocessSilent = false;
     m_outputWatchCoprocessStopping = false;
     setTerminalOutputSuppressed(false);
@@ -1967,6 +1983,7 @@ bool TerminalSession::stopOutputWatchCoprocess()
     auto *process = m_outputWatchCoprocess;
     if (!process) return false;
     m_outputWatchCoprocessStopping = true;
+    m_outputWatchCoprocessPendingInput.clear();
     m_outputWatchCoprocessSilent = false;
     setTerminalOutputSuppressed(false);
     if (process->state() == QProcess::Running) {
