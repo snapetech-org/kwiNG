@@ -104,7 +104,7 @@ setup is queued for the new shell. Scroll the status area to read a long
 failure message on a narrow display.
 
 Use **Quick Select** to find targets in the visible terminal screen, including
-URLs, paths, file-and-line references, IPv4 and IPv6 addresses, signed integers, decimals,
+URLs, visible OSC 8 terminal hyperlinks, paths, file-and-line references, IPv4 and IPv6 addresses, signed integers, decimals,
 exponent-form numbers and hexadecimal IDs. The word mode also lists visible
 words. Settings can hold up to 16 custom regular expressions; each pattern is
 limited to 128 Unicode characters and pattern execution has a bounded
@@ -118,8 +118,10 @@ labels stay fixed-width when they cross an alphabet boundary. A full uppercase
 hint copies its exact target and sends it to the regular paste review. Partial
 filters never insert. Batch insertion goes through the same paste review and
 never sends Enter. Quick Select rejects a selection if terminal output changed
-after the targets were displayed. Opening a URL shows its destination and
-requires a separate **Open link** action. On browser and TV clients, the same
+after the targets were displayed. A terminal hyperlink displays its visible
+label and keeps the validated OSC 8 destination for the separate **Open link**
+review. Opening a URL shows its destination and requires a separate **Open link**
+action. On browser and TV clients, the same
 actions are available through labeled DOM controls. Paths can be copied or inserted; local
 desktop builds also let you review absolute and home-relative local file paths,
 choose an available line-aware editor, and open at a referenced line and column.

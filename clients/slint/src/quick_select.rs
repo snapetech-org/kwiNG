@@ -121,14 +121,32 @@ pub(crate) struct CellSpan {
     pub column: usize,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct HyperlinkSpan {
+    pub byte_start: usize,
+    pub byte_end: usize,
+    pub url: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct MappedLine {
     pub text: String,
     pub cells: Vec<CellSpan>,
+    pub hyperlinks: Vec<HyperlinkSpan>,
 }
 
 impl MappedLine {
     pub fn push(&mut self, text: &str, row: usize, column: usize) {
+        self.push_with_hyperlink(text, row, column, None);
+    }
+
+    pub fn push_with_hyperlink(
+        &mut self,
+        text: &str,
+        row: usize,
+        column: usize,
+        hyperlink_url: Option<&str>,
+    ) {
         let byte_start = self.text.len();
         self.text.push_str(text);
         let byte_end = self.text.len();
@@ -138,6 +156,21 @@ impl MappedLine {
             row,
             column,
         });
+        if let Some(url) = hyperlink_url.filter(|url| !url.is_empty()) {
+            if let Some(previous) = self
+                .hyperlinks
+                .last_mut()
+                .filter(|previous| previous.byte_end == byte_start && previous.url == url)
+            {
+                previous.byte_end = byte_end;
+            } else {
+                self.hyperlinks.push(HyperlinkSpan {
+                    byte_start,
+                    byte_end,
+                    url: url.to_owned(),
+                });
+            }
+        }
     }
 }
 
@@ -446,7 +479,23 @@ pub(crate) fn find(
             continue;
         }
         let mut matched_ranges = Vec::<(usize, usize)>::new();
-        let mut matches = Vec::<(usize, usize, String, &'static str, usize)>::new();
+        let mut matches = Vec::<(usize, usize, String, &'static str, usize, Option<String>)>::new();
+        for hyperlink in &line.hyperlinks {
+            let Some(text) = line.text.get(hyperlink.byte_start..hyperlink.byte_end) else {
+                continue;
+            };
+            add_match(
+                line,
+                hyperlink.byte_start,
+                hyperlink.byte_end,
+                text,
+                "url",
+                0,
+                Some(&hyperlink.url),
+                &mut matches,
+                &mut matched_ranges,
+            );
+        }
         for pattern in patterns() {
             if pattern.kind == "word" && !include_words {
                 continue;
@@ -483,6 +532,7 @@ pub(crate) fn find(
                     value.as_str(),
                     pattern.kind,
                     0,
+                    None,
                     &mut matches,
                     &mut matched_ranges,
                 );
@@ -512,6 +562,7 @@ pub(crate) fn find(
                         value.as_str(),
                         "custom",
                         *pattern_index,
+                        None,
                         &mut matches,
                         &mut matched_ranges,
                     );
@@ -519,23 +570,34 @@ pub(crate) fn find(
             }
         }
 
-        matches.sort_by_key(|(start, _, _, _, _)| *start);
-        for (start, end, text, kind, pattern_index) in matches {
+        matches.sort_by_key(|(start, _, _, _, _, _)| *start);
+        for (start, end, text, kind, pattern_index, explicit_url) in matches {
             if hints.len() >= MAX_TARGETS {
                 return hints;
             }
             let Some(first) = line.cells.iter().find(|cell| cell.byte_end > start) else {
                 continue;
             };
-            let text = if kind == "url" {
+            let has_explicit_url = explicit_url.is_some();
+            let text = if kind == "url" && !has_explicit_url {
                 trim_url_punctuation(&text).to_owned()
             } else {
                 text
             };
-            if text.chars().count() < if kind == "word" { 2 } else { 3 } {
+            if text.chars().count()
+                < if has_explicit_url {
+                    1
+                } else if kind == "word" {
+                    2
+                } else {
+                    3
+                }
+            {
                 continue;
             }
-            let url = if kind == "url" {
+            let url = if let Some(url) = explicit_url {
+                url
+            } else if kind == "url" {
                 let candidate = if text.starts_with("www.") {
                     format!("https://{text}")
                 } else {
@@ -549,7 +611,7 @@ pub(crate) fn find(
             } else {
                 String::new()
             };
-            let end_byte = if kind == "url" {
+            let end_byte = if kind == "url" && !has_explicit_url {
                 start.saturating_add(text.len()).min(end)
             } else {
                 end
@@ -586,7 +648,8 @@ fn add_match(
     text: &str,
     kind: &'static str,
     pattern_index: usize,
-    matches: &mut Vec<(usize, usize, String, &'static str, usize)>,
+    url: Option<&str>,
+    matches: &mut Vec<(usize, usize, String, &'static str, usize, Option<String>)>,
     matched_ranges: &mut Vec<(usize, usize)>,
 ) {
     if end <= start || matches.len() >= MAX_TARGETS {
@@ -606,5 +669,12 @@ fn add_match(
         return;
     }
     matched_ranges.push((start, end));
-    matches.push((start, end, text.to_owned(), kind, pattern_index));
+    matches.push((
+        start,
+        end,
+        text.to_owned(),
+        kind,
+        pattern_index,
+        url.map(str::to_owned),
+    ));
 }

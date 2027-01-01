@@ -1033,7 +1033,12 @@ impl TerminalCore {
                         if text.is_empty() {
                             text.push(' ');
                         }
-                        quick_select_line.push(&text, row_index, usize::from(column));
+                        quick_select_line.push_with_hyperlink(
+                            &text,
+                            row_index,
+                            usize::from(column),
+                            (!style.hyperlink.is_empty()).then_some(style.hyperlink.as_str()),
+                        );
                         accessible_line.push_str(&text);
                         let width = if wide == CellWide::Wide { 2 } else { 1 };
                         if styles.last() == Some(&style) {
