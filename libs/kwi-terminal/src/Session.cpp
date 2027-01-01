@@ -786,11 +786,16 @@ bool Session::send(const QByteArray &bytes)
     return !m_readOnly && m_process.write(bytes);
 }
 
-bool Session::sendInteractiveInput(const QByteArray &bytes)
+bool Session::sendInteractiveInput(const QByteArray &bytes, bool notifyBroadcast)
 {
-    if (m_readOnly || !m_process.isRunning() || m_closeRequested) return false;
-    if (!m_inputBuffering) return send(bytes);
     if (bytes.isEmpty()) return true;
+    if (m_readOnly || !m_process.isRunning() || m_closeRequested) return false;
+    if (!m_inputBuffering) {
+        const bool sourceWasBusy = isBusy();
+        const bool accepted = send(bytes);
+        if (accepted && notifyBroadcast) Q_EMIT interactiveInputSent(bytes, sourceWasBusy);
+        return accepted;
+    }
     if (bytes.size() > MaxInputBufferBytes - m_bufferedInput.size()) {
         if (!m_inputBufferOverflowed) {
             m_inputBufferOverflowed = true;

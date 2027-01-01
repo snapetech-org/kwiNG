@@ -72,6 +72,13 @@ Kirigami.AbstractApplicationWindow {
     readonly property bool historyScrollActionsEnabled: root.terminalActionsEnabled && root.currentSession && root.terminal.activeFocus && !root.currentSession.alternateScreen && !root.terminal.keyboardSelectionMode
     readonly property bool tabBarVisible: !root.focusMode && (!root.appSettings.autoHideTabBar || root.sessionModel.count > 1)
     readonly property bool tabsOnLeft: root.appSettings.tabBarPosition === AppSettings.Left
+    readonly property string inputBroadcastRecipientSummary: {
+        const ids = root.sessionModel.inputBroadcastRecipientIds;
+        return root.sessionModel.inputRecipients().filter(record => ids.includes(record.id))
+            .map(record => TextFormatting.escapeBidiControls(record.label) + " [" + record.id.slice(0, 8) + "]"
+                + (record.id === root.sessionModel.currentPaneId() ? KI18n.i18nc("@info", " (source)") : ""))
+            .join(", ");
+    }
     readonly property bool useLocalMenuBar: root.appSettings.showMenuBar && !Kirigami.Settings.hasPlatformMenuBar && !root.focusMode
     readonly property var quickSelectJoinerOptions: [
         { label: KI18n.i18nc("@item:inlistbox", "Line breaks"), value: "newline" },
@@ -1274,7 +1281,8 @@ Kirigami.AbstractApplicationWindow {
         if (action === root.windowActions?.workspacesAction) return KI18n.i18nc("@info:keywords", "layout session save restore workspace template");
         if (action === root.windowActions?.previousWorkspaceAction) return KI18n.i18nc("@info:keywords", "workspace switch previous running session group");
         if (action === root.windowActions?.paneHistoryAction) return KI18n.i18nc("@info:keywords", "search all terminal output history panes");
-        if (action === root.windowActions?.groupInputAction) return KI18n.i18nc("@info:keywords", "broadcast multi paste selected terminals");
+        if (action === root.windowActions?.groupInputAction) return KI18n.i18nc("@info:keywords", "broadcast multi paste synchronized keystrokes pause resume stop selected panes");
+        if (action === root.windowActions?.stopInputBroadcastAction) return KI18n.i18nc("@info:keywords", "emergency stop cancel broadcast synchronized keyboard input panes");
         if (action === root.windowActions?.privatePaneAction) return KI18n.i18nc("@info:keywords", "privacy sensitive exclude history automation");
         if (action === root.windowActions?.toggleBackgroundOpacityAction) return KI18n.i18nc("@info:keywords", "transparency opaque background opacity profile appearance toggle");
         if (action === root.windowActions?.gettingStartedAction) return KI18n.i18nc("@info:keywords", "welcome first run tutorial onboarding basics tabs panes keyboard shortcuts");
@@ -1465,7 +1473,8 @@ Kirigami.AbstractApplicationWindow {
             [root.windowActions?.localSystemAction, KI18n.i18nc("@info", "Read local memory, volume, load and process snapshots. Process details exclude command-line arguments and environments; these are not remote server metrics."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.workflowTransferAction, KI18n.i18nc("@info", "Export snippets, SSH bookmarks, serial profiles, watches or runbooks as local JSON. Review and select exact additions or replacements. Import does not run commands or arm rules."), "workspace-tools.md#portable-reviewed-workflows"],
             [root.windowActions?.paneHistoryAction, KI18n.i18nc("@info", "Search full retained history across every open window or one window. Use case, whole word, regex and a marked command range, then preview and open an exact numbered match. Recent mode samples a smaller snapshot. Private and alternate-screen panes are excluded."), "workspace-tools.md#search-and-pane-privacy"],
-            [root.windowActions?.groupInputAction, KI18n.i18nc("@info", "Select recipients explicitly and paste one line to recognized idle local shells. No Enter and no live keyboard broadcast. Private, remote or busy panes are excluded."), "workspace-tools.md#search-and-pane-privacy"],
+            [root.windowActions?.groupInputAction, KI18n.i18nc("@info", "Review exact local recipients for one-shot paste or command submission, or start live keystroke broadcast with the focused pane selected. Live broadcast can run commands immediately; it has Pause, Resume, Change Recipients and Stop controls."), "workspace-tools.md#search-and-pane-privacy"],
+            [root.windowActions?.stopInputBroadcastAction, KI18n.i18nc("@info", "Immediately stop synchronized keyboard input to every other selected pane. Available while a broadcast is active and bound to Ctrl+Shift+Backspace."), "workspace-tools.md#search-and-pane-privacy"],
             [root.windowActions?.privatePaneAction, KI18n.i18nc("@info", "Private panes are excluded from cross-pane tools, automated capture, saved layouts and crash checkpoints. Enabling privacy also clears marks, output rules, the command timeline and captured output, stops recording and sharing, and leaves shell history, clipboard and saved recordings intact."), "workspace-tools.md#search-and-pane-privacy"],
             [root.windowActions?.toggleBackgroundOpacityAction, KI18n.i18nc("@info", "Temporarily make this pane opaque, then restore its launch preset or application opacity. This does not change saved settings."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.defaultFontSizeAction, KI18n.i18nc("@info", "Choose the default font size for windows, tabs and panes in Appearance. Keep the system font family or choose your own. Use System Size follows desktop size changes again."), "workspace-tools.md#font-and-window-size"],
@@ -2735,6 +2744,7 @@ Kirigami.AbstractApplicationWindow {
         Controls.MenuItem { action: paneActions?.focusDivider; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.focusDivider) }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: root.windowActions?.groupInputAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.groupInputAction) }
+        Controls.MenuItem { action: root.windowActions?.stopInputBroadcastAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.stopInputBroadcastAction) }
         Controls.MenuItem { action: root.windowActions?.privatePaneAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.privatePaneAction) }
         Controls.MenuSeparator {}
         Controls.MenuItem { action: paneActions?.moveToTab; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.moveToTab) }
@@ -2961,6 +2971,7 @@ Kirigami.AbstractApplicationWindow {
                 NativeMenuItem { action: paneActions?.focusDivider; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.focusDivider) }
                 Platform.MenuSeparator {}
                 NativeMenuItem { action: root.windowActions?.groupInputAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.groupInputAction) }
+                NativeMenuItem { action: root.windowActions?.stopInputBroadcastAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.stopInputBroadcastAction) }
                 NativeMenuItem { action: root.windowActions?.privatePaneAction ?? null; Accessible.description: enabled ? "" : root.actionUnavailableReason(root.windowActions?.privatePaneAction) }
                 Platform.MenuSeparator {}
                 NativeMenuItem { action: paneActions?.moveToTab; Accessible.description: enabled ? "" : root.actionUnavailableReason(paneActions?.moveToTab) }
@@ -3469,6 +3480,55 @@ Kirigami.AbstractApplicationWindow {
                             Kirigami.Action {
                                 text: KI18n.i18nc("@action", "Dismiss")
                                 onTriggered: root.dismissGettingStarted()
+                            }
+                        ]
+                    }
+                }
+
+                Loader {
+                    id: inputBroadcastStatusLoader
+                    objectName: "inputBroadcastStatusLoader"
+                    Layout.fillWidth: true
+                    visible: root.sessionModel.inputBroadcastActive || root.sessionModel.inputBroadcastStatus.length > 0
+                    active: (root.sessionModel.inputBroadcastActive || root.sessionModel.inputBroadcastStatus.length > 0) || item !== null
+                    sourceComponent: Kirigami.InlineMessage {
+                        objectName: "inputBroadcastStatusMessage"
+                        visible: root.sessionModel.inputBroadcastActive || root.sessionModel.inputBroadcastStatus.length > 0
+                        type: root.sessionModel.inputBroadcastPaused ? Kirigami.MessageType.Warning
+                            : root.sessionModel.inputBroadcastActive ? Kirigami.MessageType.Information : Kirigami.MessageType.Error
+                        text: root.sessionModel.inputBroadcastActive
+                            ? root.sessionModel.inputBroadcastStatus + " "
+                                + KI18n.i18nc("@info", "Recipients: %1", root.inputBroadcastRecipientSummary)
+                            : root.sessionModel.inputBroadcastStatus
+                        Accessible.role: Accessible.StatusBar
+                        Accessible.name: text
+                        onTextChanged: if (visible && text.length > 0) Accessible.announce(text, Accessible.Polite)
+                        actions: [
+                            Kirigami.Action {
+                                text: root.sessionModel.inputBroadcastPaused
+                                    ? KI18n.i18nc("@action", "Resume")
+                                    : KI18n.i18nc("@action", "Pause")
+                                visible: root.sessionModel.inputBroadcastActive
+                                onTriggered: root.sessionModel.inputBroadcastPaused
+                                    ? root.sessionModel.resumeInputBroadcast() : root.sessionModel.pauseInputBroadcast()
+                            },
+                            Kirigami.Action {
+                                text: KI18n.i18nc("@action", "Change Recipients")
+                                visible: root.sessionModel.inputBroadcastActive
+                                onTriggered: {
+                                    root.sessionModel.pauseInputBroadcast();
+                                    groupInputDialog.load().open();
+                                }
+                            },
+                            Kirigami.Action {
+                                text: KI18n.i18nc("@action", "Stop Broadcast")
+                                visible: root.sessionModel.inputBroadcastActive
+                                onTriggered: root.sessionModel.stopInputBroadcast()
+                            },
+                            Kirigami.Action {
+                                text: KI18n.i18nc("@action", "Dismiss")
+                                visible: !root.sessionModel.inputBroadcastActive
+                                onTriggered: root.sessionModel.stopInputBroadcast("")
                             }
                         ]
                     }

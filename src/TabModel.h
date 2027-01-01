@@ -49,6 +49,10 @@ class TabModel final : public QAbstractListModel
     Q_PROPERTY(int currentIndex READ currentIndex WRITE setCurrentIndex NOTIFY currentIndexChanged)
     Q_PROPERTY(Kwi::TerminalTab *currentTab READ currentTab NOTIFY currentIndexChanged)
     Q_PROPERTY(Kwi::TerminalSession *currentSession READ currentSession NOTIFY currentSessionChanged)
+    Q_PROPERTY(bool inputBroadcastActive READ inputBroadcastActive NOTIFY inputBroadcastChanged)
+    Q_PROPERTY(bool inputBroadcastPaused READ inputBroadcastPaused NOTIFY inputBroadcastChanged)
+    Q_PROPERTY(QString inputBroadcastStatus READ inputBroadcastStatus NOTIFY inputBroadcastChanged)
+    Q_PROPERTY(QStringList inputBroadcastRecipientIds READ inputBroadcastRecipientIds NOTIFY inputBroadcastChanged)
     Q_PROPERTY(QVariantList activePeerShortcuts READ activePeerShortcuts NOTIFY workgroupChanged)
     Q_PROPERTY(QVariantList activeWorkgroupToolbarShortcuts READ activeWorkgroupToolbarShortcuts NOTIFY workgroupChanged)
 
@@ -197,6 +201,14 @@ public:
     [[nodiscard]] Q_INVOKABLE QString currentPaneId() const;
     [[nodiscard]] Q_INVOKABLE bool hasPrivatePanes() const;
     [[nodiscard]] Q_INVOKABLE QVariantList inputRecipients() const;
+    [[nodiscard]] bool inputBroadcastActive() const { return !m_inputBroadcastSource.isNull(); }
+    [[nodiscard]] bool inputBroadcastPaused() const { return m_inputBroadcastPaused; }
+    [[nodiscard]] QString inputBroadcastStatus() const { return m_inputBroadcastStatus; }
+    [[nodiscard]] QStringList inputBroadcastRecipientIds() const;
+    Q_INVOKABLE bool startInputBroadcast(const QVariantList &recipients);
+    Q_INVOKABLE bool pauseInputBroadcast();
+    Q_INVOKABLE bool resumeInputBroadcast();
+    Q_INVOKABLE void stopInputBroadcast(const QString &reason = {});
     Q_INVOKABLE QVariantMap pasteToPanes(const QVariantList &recipients, const QString &text);
     Q_INVOKABLE QVariantMap submitToPanes(const QVariantList &recipients, const QString &text);
     [[nodiscard]] Q_INVOKABLE QVariantMap searchPaneHistory(const QString &query, bool matchCase, bool wholeWord);
@@ -295,6 +307,7 @@ Q_SIGNALS:
     void closedTabsChanged();
     void currentIndexChanged();
     void currentSessionChanged();
+    void inputBroadcastChanged();
     void closeConfirmationRequested(quint64 requestId, Kwi::TabModel::CloseScope scope, const QString &title);
     void closeConfirmationCancelled(quint64 requestId);
     void closeRequestCancelled();
@@ -385,6 +398,17 @@ private:
     QString m_recoveryPath{};
     std::unique_ptr<QLockFile> m_recoveryLock{};
     std::optional<CloseRequest> m_pendingClose;
+    struct InputBroadcastRecipient {
+        QPointer<TerminalSession> session{};
+        QString identityRevision;
+    };
+    bool validateInputBroadcast(bool allowBusySource = false);
+    void handleInteractiveInput(TerminalSession &source, const QByteArray &bytes, bool sourceWasBusy);
+    QPointer<TerminalSession> m_inputBroadcastSource;
+    QString m_inputBroadcastSourceRevision;
+    QList<InputBroadcastRecipient> m_inputBroadcastRecipients;
+    bool m_inputBroadcastPaused{false};
+    QString m_inputBroadcastStatus;
     struct ActiveWorkgroup {
         struct PeerShortcut {
             QPointer<TerminalSession> session{};

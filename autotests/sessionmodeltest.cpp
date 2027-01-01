@@ -139,6 +139,7 @@ private Q_SLOTS:
     void privilegeInputPolicy();
     void groupInputPreflight();
     void groupInputSubmit();
+    void liveInputBroadcast();
     void recordingPrivacyAndReplay();
     void marksAndExitWatch();
     void reportPromptRegexCreatesSemanticBoundary();
@@ -3724,6 +3725,100 @@ void TabModelTest::groupInputSubmit()
     QVERIFY(!second->historyText().contains(QStringLiteral("KWI_GROUP_SUBMIT_REFUSED")));
     QVERIFY(!model.submitToPanes(recipients, QStringLiteral("bad\ncommand"))
                  .value(QStringLiteral("error")).toString().isEmpty());
+}
+
+void TabModelTest::liveInputBroadcast()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *first = model.currentSession();
+    QTRY_COMPARE(first->state(), Session::State::Running);
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *second = model.currentSession();
+    QTRY_COMPARE(second->state(), Session::State::Running);
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    auto *source = model.currentSession();
+    QTRY_COMPARE(source->state(), Session::State::Running);
+
+    QTRY_VERIFY(std::ranges::all_of(model.inputRecipients(), [](const QVariant &recipient) {
+        return recipient.toMap().value(QStringLiteral("eligible")).toBool();
+    }));
+    const auto recipients = model.inputRecipients();
+    QCOMPARE(recipients.size(), 3);
+    const auto sourceId = model.currentPaneId();
+    QVariantList withoutSource;
+    for (const auto &recipient : recipients) {
+        if (recipient.toMap().value(QStringLiteral("id")).toString() != sourceId) withoutSource.append(recipient);
+    }
+    QCOMPARE(withoutSource.size(), 2);
+    QVERIFY(!model.startInputBroadcast(withoutSource));
+    QVERIFY(!model.inputBroadcastActive());
+    QVERIFY(model.startInputBroadcast(recipients));
+    QVERIFY(model.inputBroadcastActive());
+    QVERIFY(!model.inputBroadcastPaused());
+    QVERIFY(model.inputBroadcastRecipientIds().contains(sourceId));
+    QCOMPARE(model.inputBroadcastRecipientIds().size(), 3);
+
+    const QByteArray broadcastCommand = QByteArrayLiteral("printf 'KWI_LIVE_BROADCAST_OK\\n'\r");
+    QVERIFY(source->sendInteractiveInput(broadcastCommand, true));
+    QTRY_VERIFY(first->historyText().contains(QStringLiteral("KWI_LIVE_BROADCAST_OK")));
+    QTRY_VERIFY(second->historyText().contains(QStringLiteral("KWI_LIVE_BROADCAST_OK")));
+    QTRY_VERIFY(source->historyText().contains(QStringLiteral("KWI_LIVE_BROADCAST_OK")));
+
+    QTRY_VERIFY(std::ranges::all_of(model.inputRecipients(), [](const QVariant &recipient) {
+        return recipient.toMap().value(QStringLiteral("eligible")).toBool();
+    }));
+    QVERIFY(model.pauseInputBroadcast());
+    const QByteArray pausedCommand = QByteArrayLiteral("printf 'KWI_LIVE_BROADCAST_PAUSED_OK\\n'\r");
+    QVERIFY(source->sendInteractiveInput(pausedCommand, true));
+    QTRY_VERIFY(source->historyText().contains(QStringLiteral("KWI_LIVE_BROADCAST_PAUSED_OK")));
+    QTRY_VERIFY(std::ranges::all_of(model.inputRecipients(), [](const QVariant &recipient) {
+        return recipient.toMap().value(QStringLiteral("eligible")).toBool();
+    }));
+    QVERIFY(!first->historyText().contains(QStringLiteral("KWI_LIVE_BROADCAST_PAUSED_OK")));
+    QVERIFY(!second->historyText().contains(QStringLiteral("KWI_LIVE_BROADCAST_PAUSED_OK")));
+
+    QTRY_VERIFY(std::ranges::all_of(model.inputRecipients(), [](const QVariant &recipient) {
+        return recipient.toMap().value(QStringLiteral("eligible")).toBool();
+    }));
+    QVERIFY(model.resumeInputBroadcast());
+    first->setPrivatePane(true);
+    QVERIFY(!model.inputBroadcastActive());
+    QVERIFY(model.inputBroadcastStatus().contains(QStringLiteral("stopped")));
+    first->setPrivatePane(false);
+
+    QTRY_VERIFY(std::ranges::all_of(model.inputRecipients(), [](const QVariant &recipient) {
+        return recipient.toMap().value(QStringLiteral("eligible")).toBool();
+    }));
+    QVERIFY(model.startInputBroadcast(model.inputRecipients()));
+    model.stopInputBroadcast();
+    QVERIFY(!model.inputBroadcastActive());
+    const QByteArray stoppedCommand = QByteArrayLiteral("printf 'KWI_LIVE_BROADCAST_STOPPED_OK\\n'\r");
+    QVERIFY(source->sendInteractiveInput(stoppedCommand, true));
+    QTRY_VERIFY(source->historyText().contains(QStringLiteral("KWI_LIVE_BROADCAST_STOPPED_OK")));
+    QTRY_VERIFY(std::ranges::all_of(model.inputRecipients(), [](const QVariant &recipient) {
+        return recipient.toMap().value(QStringLiteral("eligible")).toBool();
+    }));
+    QVERIFY(!first->historyText().contains(QStringLiteral("KWI_LIVE_BROADCAST_STOPPED_OK")));
+    QVERIFY(!second->historyText().contains(QStringLiteral("KWI_LIVE_BROADCAST_STOPPED_OK")));
+
+    QTRY_VERIFY(std::ranges::all_of(model.inputRecipients(), [](const QVariant &recipient) {
+        return recipient.toMap().value(QStringLiteral("eligible")).toBool();
+    }));
+    QVERIFY(model.startInputBroadcast(model.inputRecipients()));
+    model.setCurrentIndex(0);
+    QVERIFY(!model.inputBroadcastActive());
+    model.setCurrentIndex(2);
+    QTRY_VERIFY(std::ranges::all_of(model.inputRecipients(), [](const QVariant &recipient) {
+        return recipient.toMap().value(QStringLiteral("eligible")).toBool();
+    }));
+    QVERIFY(model.startInputBroadcast(model.inputRecipients()));
+    QVERIFY(first->setInputBuffering(true));
+    QVERIFY(!model.inputBroadcastActive());
+    QVERIFY(first->setInputBuffering(false));
 }
 
 void TabModelTest::crossPaneSearchAndOneShotWatch()

@@ -580,7 +580,7 @@ public:
     void resize(int columns, int rows, QSize cellPixels = {});
     void setCellScale(qreal devicePixelRatio);
     bool send(const QByteArray &bytes);
-    bool sendInteractiveInput(const QByteArray &bytes);
+    bool sendInteractiveInput(const QByteArray &bytes, bool notifyBroadcast = false);
     void feed(const QByteArray &bytes);
     void setTerminalOutputSuppressed(bool suppressed);
     [[nodiscard]] bool terminalOutputSuppressed() const { return m_terminalOutputSuppressed; }
@@ -637,6 +637,7 @@ Q_SIGNALS:
     void readOnlyChanged();
     void inputBufferChanged();
     void alternateScreenChanged();
+    void interactiveInputSent(const QByteArray &bytes, bool sourceWasBusy);
     void scrollbackLinesChanged();
     void monitoringChanged();
     void silenceSecondsChanged();

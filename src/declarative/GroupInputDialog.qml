@@ -20,6 +20,10 @@ Controls.Dialog {
     property string message: ""
     readonly property bool validInput: inputField.text.length > 0 && inputField.text.length <= 1024 && sessionModel.validDraft(inputField.text)
         && !/[\n\r\t]/.test(inputField.text)
+    readonly property var selectedRecords: records.filter(record => selectedIds.includes(record.id))
+    readonly property bool validBroadcastSelection: selectedIds.length >= 2 && selectedIds.length <= 16
+        && selectedIds.includes(sessionModel.currentPaneId())
+        && selectedRecords.length === selectedIds.length && selectedRecords.every(record => record.eligible)
 
     objectName: "groupInputDialog"
     modal: true
@@ -29,11 +33,13 @@ Controls.Dialog {
     title: KI18n.i18nc("@title:window", "Send Text to Selected Panes")
 
     function refresh(): void {
-        selectedIds = [];
         records = sessionModel.inputRecipients();
+        selectedIds = sessionModel.inputBroadcastActive ? sessionModel.inputBroadcastRecipientIds : [];
     }
 
     onAboutToShow: {
+        if (sessionModel.inputBroadcastActive)
+            sessionModel.pauseInputBroadcast();
         inputField.clear();
         message = "";
         refresh();
@@ -51,7 +57,7 @@ Controls.Dialog {
         Controls.Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: KI18n.i18nc("@info", "Select up to 16 local idle shells. No panes are selected automatically. Paste queues text without Enter; Submit opens a second review before sending a command and Enter. This is not live keyboard broadcast. Private, remote, read-only, busy and full-screen panes cannot receive group input.")
+            text: KI18n.i18nc("@info", "Select local idle shells explicitly. Paste queues one line without Enter; Submit opens a second review before sending a command and Enter. Live Broadcast forwards each focused-pane keystroke, including Enter, to every selected pane immediately. Review every recipient first. Private, remote, read-only, buffered, busy and full-screen panes cannot receive group input.")
         }
 
         RowLayout {
@@ -83,7 +89,7 @@ Controls.Dialog {
                     required property var modelData
                     width: ListView.view.width
                     checked: dialog.selectedIds.includes(modelData.id)
-                    enabled: modelData.eligible && (checked || dialog.selectedIds.length < 16)
+                    enabled: (modelData.eligible || checked) && (checked || dialog.selectedIds.length < 16)
                     text: TextFormatting.escapeBidiControls(modelData.label)
                     Accessible.description: reason || TextFormatting.escapeBidiControls(modelData.context)
                     contentItem: ColumnLayout {
@@ -112,6 +118,11 @@ Controls.Dialog {
 
         Controls.Label {
             Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "Live Broadcast requires the focused pane among at least two selected recipients. Keystrokes are copied as terminal input and can run commands immediately. Pause to edit the list; resume requires every recipient to be idle again.")
+        }
+        Controls.Label {
+            Layout.fillWidth: true
             text: KI18n.i18nc("@label:textbox", "Text to paste or command to submit to every selected pane")
             wrapMode: Text.WordWrap
         }
@@ -137,6 +148,25 @@ Controls.Dialog {
             Accessible.role: Accessible.StatusBar
             Accessible.name: text
             onTextChanged: if (visible && this.text.length > 0) Accessible.announce(this.text, Accessible.Polite)
+        }
+        Controls.Button {
+            objectName: "groupLiveBroadcastButton"
+            text: KI18n.i18nc("@action:button", "Start Live Input Broadcast")
+            Layout.fillWidth: true
+            enabled: dialog.validBroadcastSelection
+            Accessible.description: !dialog.selectedIds.includes(dialog.sessionModel.currentPaneId())
+                ? KI18n.i18nc("@info", "Include the focused pane and at least one other eligible pane.")
+                : dialog.selectedIds.length < 2 ? KI18n.i18nc("@info", "Select at least two eligible panes.")
+                : dialog.selectedRecords.length !== dialog.selectedIds.length || !dialog.selectedRecords.every(record => record.eligible)
+                    ? KI18n.i18nc("@info", "Refresh or remove every pane that is no longer eligible.") : ""
+            onClicked: {
+                if (dialog.sessionModel.startInputBroadcast(dialog.selectedRecords)) {
+                    dialog.message = "";
+                    dialog.close();
+                } else {
+                    dialog.message = dialog.sessionModel.inputBroadcastStatus;
+                }
+            }
         }
     }
 

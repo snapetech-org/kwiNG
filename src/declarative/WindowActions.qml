@@ -62,6 +62,7 @@ Item {
         paneMarksAction: paneMarksAction,
         recordingsAction: recordingsAction,
         groupInputAction: groupInputAction,
+        stopInputBroadcastAction: stopInputBroadcastAction,
         paneHistoryAction: paneHistoryAction,
         privatePaneAction: privatePaneAction,
         activityOnceAction: activityOnceAction,
@@ -475,6 +476,15 @@ Item {
         AC.ActionCollection.action: "group_input"
         enabled: appWindow.terminalActionsEnabled && !!appWindow.currentSession
         onTriggered: refs.groupInputDialog.load().open()
+    }
+
+    Kirigami.Action {
+        id: stopInputBroadcastAction
+        objectName: "stopInputBroadcastAction"
+        AC.ActionCollection.collection: "io.github.snapetech_org.kwing.panes"
+        AC.ActionCollection.action: "stop_input_broadcast"
+        enabled: !!appWindow && appWindow.sessionModel.inputBroadcastActive
+        onTriggered: appWindow.sessionModel.stopInputBroadcast()
     }
 
     Kirigami.Action {
