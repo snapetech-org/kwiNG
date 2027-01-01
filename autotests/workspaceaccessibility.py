@@ -146,6 +146,11 @@ ApplicationWindow {
  TextField {objectName:"base";focus:true}
  QtObject {id: sample
   property int version: 1
+  property bool inputBroadcastActive: false
+  property var inputBroadcastRecipientIds: []
+  property string inputBroadcastStatus: ""
+  function currentPaneId(){return "a"}
+  function startInputBroadcast(recipients, acknowledgeRemoteRisk){return acknowledgeRemoteRisk}
   function previewLocalFile(path){return {ok:true, text:version===1?"from disk":"external",revision:version,editable:true}}
   function saveLocalFile(...args){version++; return {ok:false, conflict:true, error:"File changed"}}
   function saveLocalCopy(source, name, text, crlf, bom){
@@ -159,7 +164,7 @@ ApplicationWindow {
     const rows=[{name:"hello",path:"/hello",directory:true},{name:"readme",size:52,path:"/readme",previewable:true}]
     localFilesReady({ok:true, path:path,parent:"/",entries:rows.filter(e=>e.name.includes(filter.toLowerCase())),before:0,after:0,total:2})
   }
-  function inputRecipients(){return [{label:"Shell 1",context:"Host A",eligible:true,id:"a"},{label:"Shell 2",context:"Host B",eligible:true,id:"b"}]}
+  function inputRecipients(){return [{label:"Shell 1",context:"Host A",eligible:true,broadcastEligible:true,remote:false,broadcastContext:"Host A",id:"a"},{label:"Shell 2",context:"Host B",eligible:true,broadcastEligible:true,remote:false,broadcastContext:"Host B",id:"b"}]}
  }
  TerminalSearchBar {
   objectName: "inlineFind"
@@ -376,6 +381,28 @@ key(Qt.Key_Home)
 assert current_name() == "Shell 1" and props(group, "selectedIds") == ["b"]
 group.refresh()
 wait()
+assert props(group, "selectedIds") == []
+group.setProperty(
+    "records",
+    [
+        {"label": "Local", "context": "/tmp", "eligible": True, "broadcastEligible": True,
+         "remote": False, "broadcastContext": "/tmp", "id": "a"},
+        {"label": "Remote", "context": "", "eligible": False, "broadcastEligible": True,
+         "remote": True, "broadcastContext": "alice@example.test:22 (SSH alias: build)", "id": "remote"},
+    ],
+)
+group.setProperty("selectedIds", ["a", "remote"])
+wait()
+assert props(group, "hasRemoteBroadcastRecipients")
+assert not props(group, "validBroadcastSelection")
+ack = find("groupRemoteBroadcastAcknowledgement")
+ack.forceActiveFocus()
+key(Qt.Key_Space)
+assert props(group, "remoteBroadcastAcknowledged")
+assert props(group, "validBroadcastSelection")
+group.refresh()
+wait()
+assert not props(group, "remoteBroadcastAcknowledged")
 assert props(group, "selectedIds") == []
 group.setProperty(
     "records",

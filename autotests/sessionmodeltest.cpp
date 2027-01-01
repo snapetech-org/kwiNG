@@ -5854,6 +5854,61 @@ void TabModelTest::liveRemoteWorkflows()
         QVERIFY(session->send(QByteArray("exit\n")));
     }
 
+    // Live broadcast can span real SSH terminals only after reviewing each
+    // resolved endpoint and acknowledging that kwiNG cannot see the remote
+    // foreground process. This fixture's host key is pinned in its own config.
+    {
+        TerminalSettings settings;
+        TerminalPresets presets{&settings};
+        TabModel model{&settings, &presets};
+        QVERIFY(model.connectSshWithReconnect(alias));
+        QPointer<TerminalSession> firstRemote{model.currentSession()};
+        QVERIFY(model.connectSshWithReconnect(alias));
+        QPointer<TerminalSession> source{model.currentSession()};
+        QTRY_VERIFY_WITH_TIMEOUT(firstRemote && source && firstRemote->hasSshInfo() && source->hasSshInfo()
+            && std::ranges::all_of(model.inputRecipients(), [](const QVariant &recipient) {
+                return recipient.toMap().value(QStringLiteral("broadcastEligible")).toBool();
+            }), 15000);
+
+        const auto recipients = model.inputRecipients();
+        QCOMPARE(recipients.size(), 2);
+        for (const auto &recipient : recipients) {
+            const auto row = recipient.toMap();
+            QVERIFY(row.value(QStringLiteral("remote")).toBool());
+            QVERIFY(row.value(QStringLiteral("broadcastEligible")).toBool());
+            QVERIFY(!row.value(QStringLiteral("eligible")).toBool()); // Remote SSH is live-only, not one-shot local input.
+            QVERIFY(row.value(QStringLiteral("broadcastContext")).toString().contains(QStringLiteral("@127.0.0.1:%1").arg(sshPort)));
+            QVERIFY(row.value(QStringLiteral("broadcastContext")).toString().contains(QStringLiteral("SSH alias: %1").arg(alias)));
+        }
+        const auto rejectedPaste = model.pasteToPanes(recipients, QStringLiteral("KWI_REMOTE_ONE_SHOT_MUST_NOT_SEND"));
+        QVERIFY(!rejectedPaste.value(QStringLiteral("error")).toString().isEmpty());
+        QVERIFY(!model.startInputBroadcast(recipients));
+        QVERIFY(model.inputBroadcastStatus().contains(QStringLiteral("Confirm")));
+        QVERIFY(!model.inputBroadcastActive());
+        QVERIFY(source->sendInteractiveInput(QByteArrayLiteral("printf 'KWI_REMOTE_NO_ACK_SOURCE_ONLY\\n'\r"), true));
+        QTRY_VERIFY_WITH_TIMEOUT(source->historyText().contains(QStringLiteral("KWI_REMOTE_NO_ACK_SOURCE_ONLY")), 10000);
+        QVERIFY(!firstRemote->historyText().contains(QStringLiteral("KWI_REMOTE_NO_ACK_SOURCE_ONLY")));
+        const auto reviewedAgain = model.inputRecipients();
+        QVERIFY(std::ranges::all_of(reviewedAgain, [](const QVariant &recipient) {
+            return recipient.toMap().value(QStringLiteral("broadcastEligible")).toBool();
+        }));
+        QVERIFY(model.startInputBroadcast(reviewedAgain, true));
+
+        const QByteArray command = QByteArrayLiteral("printf 'KWI_REMOTE_LIVE_BROADCAST_OK\\n'\r");
+        QVERIFY(source->sendInteractiveInput(command, true));
+        QTRY_VERIFY_WITH_TIMEOUT(firstRemote && source
+            && firstRemote->historyText().contains(QStringLiteral("KWI_REMOTE_LIVE_BROADCAST_OK"))
+            && source->historyText().contains(QStringLiteral("KWI_REMOTE_LIVE_BROADCAST_OK")), 10000);
+
+        model.stopInputBroadcast();
+        firstRemote->setReadOnly(true);
+        QVERIFY(!model.startInputBroadcast(model.inputRecipients(), true));
+        firstRemote->setReadOnly(false);
+        QVERIFY(firstRemote->send(QByteArray("exit\n")));
+        QVERIFY(source->send(QByteArray("exit\n")));
+        QTRY_VERIFY_WITH_TIMEOUT(firstRemote->state() == Session::State::Exited && source->state() == Session::State::Exited, 10000);
+    }
+
     {
         TerminalSettings settings;
         TerminalPresets presets{&settings};

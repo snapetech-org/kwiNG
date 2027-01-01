@@ -374,6 +374,34 @@ bool acceptsGroupInput(const TerminalSession &session, bool allowPendingInput = 
     return groupInputBlocker(session, allowPendingInput).isEmpty();
 }
 
+QString inputBroadcastBlocker(const TerminalSession &session)
+{
+    if (!session.hasSshInfo()) return groupInputBlocker(session);
+    if (session.privatePane() || session.privilegeBoundary() || !session.foregroundHelper().isEmpty())
+        return i18n("Private and privilege-transition panes cannot receive live input.");
+    if (session.state() != Session::State::Running) return i18n("The SSH session is not connected.");
+    if (session.isReadOnly()) return i18n("This pane is read-only.");
+    if (session.alternateScreen()) return i18n("Leave the full-screen program first.");
+    if (session.inputBuffering() || session.bufferedInputBytes() > 0)
+        return i18n("Send or discard this pane’s buffered input before using live broadcast.");
+    if (!session.launchContainerId().isEmpty()) return i18n("Container sessions cannot be used for SSH input broadcast.");
+    if (session.sshUserName().isEmpty() || session.sshHostName().isEmpty() || session.sshPort() < 1
+        || !session.sshRemoteCommand().isEmpty()) {
+        return i18n("Requires a connected interactive SSH shell with a resolved user, host and port.");
+    }
+    return {};
+}
+
+QString inputBroadcastContext(const TerminalSession &session)
+{
+    if (!session.hasSshInfo()) return session.workingDirectory();
+    QString context = session.sshUserName() + QLatin1Char('@') + session.sshHostName() + QLatin1Char(':')
+        + QString::number(session.sshPort());
+    if (!session.sshOriginalHostName().isEmpty() && session.sshOriginalHostName() != session.sshHostName())
+        context += i18n(" (SSH alias: %1)", session.sshOriginalHostName());
+    return context;
+}
+
 QString inputRevision(const TerminalSession &session)
 {
     const auto bytes = QJsonDocument(QJsonArray{session.id().toString(QUuid::WithoutBraces), QString::number(session.processId()),
@@ -389,6 +417,16 @@ QString inputIdentityRevision(const TerminalSession &session)
                                                session.currentPresetName(), session.contextRevision(), session.hasSshInfo(),
                                                session.sshUserName(), session.sshHostName(), session.sshOriginalHostName(),
                                                session.sshPort(), session.sshRemoteCommand(), session.launchContainerId()})
+                           .toJson(QJsonDocument::Compact);
+    return revisionOf(bytes);
+}
+
+QString inputBroadcastRevision(const TerminalSession &session)
+{
+    const auto bytes = QJsonDocument(QJsonArray{inputIdentityRevision(session), static_cast<int>(session.state()),
+                                               session.privatePane(), session.privilegeBoundary(), session.foregroundHelper(),
+                                               session.isReadOnly(), session.alternateScreen(), session.inputBuffering(),
+                                               QString::number(session.bufferedInputBytes())})
                            .toJson(QJsonDocument::Compact);
     return revisionOf(bytes);
 }
@@ -2108,12 +2146,19 @@ QVariantList TabModel::inputRecipients() const
         }
         const QString reason = groupInputBlocker(*session);
         const bool eligible = reason.isEmpty();
+        const QString broadcastReason = inputBroadcastBlocker(*session);
+        const bool broadcastEligible = broadcastReason.isEmpty();
         result.append(QVariantMap{{QStringLiteral("id"), session->id().toString(QUuid::WithoutBraces)},
                                   {QStringLiteral("label"), session->title()},
                                   {QStringLiteral("context"), session->workingDirectory()},
                                   {QStringLiteral("eligible"), eligible},
                                   {QStringLiteral("reason"), reason},
-                                  {QStringLiteral("revision"), eligible ? inputRevision(*session) : QString{}}});
+                                  {QStringLiteral("revision"), eligible ? inputRevision(*session) : QString{}},
+                                  {QStringLiteral("broadcastEligible"), broadcastEligible},
+                                  {QStringLiteral("broadcastReason"), broadcastReason},
+                                  {QStringLiteral("broadcastRevision"), broadcastEligible ? inputBroadcastRevision(*session) : QString{}},
+                                  {QStringLiteral("remote"), session->hasSshInfo()},
+                                  {QStringLiteral("broadcastContext"), inputBroadcastContext(*session)}});
     }
     return result;
 }
@@ -2129,7 +2174,7 @@ QStringList TabModel::inputBroadcastRecipientIds() const
     return ids;
 }
 
-bool TabModel::startInputBroadcast(const QVariantList &recipients)
+bool TabModel::startInputBroadcast(const QVariantList &recipients, bool acknowledgeRemoteRisk)
 {
     const auto reject = [this](const QString &message) {
         m_inputBroadcastStatus = message;
@@ -2137,7 +2182,7 @@ bool TabModel::startInputBroadcast(const QVariantList &recipients)
         return false;
     };
     auto *source = currentSession();
-    if (!source) return reject(i18nc("@info", "Select a running local shell before starting live input broadcast."));
+    if (!source) return reject(i18nc("@info", "Select a running interactive shell before starting live input broadcast."));
     if (recipients.size() < 2 || recipients.size() > 16)
         return reject(i18nc("@info", "Select between 2 and 16 eligible panes for live input broadcast."));
 
@@ -2145,21 +2190,25 @@ bool TabModel::startInputBroadcast(const QVariantList &recipients)
     QList<InputBroadcastRecipient> reviewed;
     QSet<QUuid> seen;
     bool hasSource = false;
+    bool hasRemote = false;
     for (const auto &raw : recipients) {
         const auto request = raw.toMap();
         const QUuid id(request.value(QStringLiteral("id")).toString());
         const auto found = std::ranges::find_if(sessions, [&id](const auto &session) { return session && session->id() == id; });
         if (id.isNull() || seen.contains(id) || found == sessions.cend() || !*found
-            || !acceptsGroupInput(**found)
-            || inputRevision(**found) != request.value(QStringLiteral("revision")).toString()) {
+            || !inputBroadcastBlocker(**found).isEmpty()
+            || inputBroadcastRevision(**found) != request.value(QStringLiteral("broadcastRevision")).toString()) {
             return reject(i18nc("@info", "A reviewed pane changed or is no longer eligible. Refresh the list and review the recipients again."));
         }
         seen.insert(id);
         hasSource |= found->data() == source;
+        hasRemote |= (*found)->hasSshInfo();
         reviewed.append({*found, inputIdentityRevision(**found)});
     }
     if (!hasSource)
         return reject(i18nc("@info", "Include the focused pane in the reviewed recipient list."));
+    if (hasRemote && !acknowledgeRemoteRisk)
+        return reject(i18nc("@info", "Confirm the reviewed SSH endpoints and that remote foreground programs cannot be inspected."));
 
     if (inputBroadcastActive() && m_inputBroadcastSource != source)
         return reject(i18nc("@info", "The focused pane changed. Stop the previous broadcast before starting another."));
@@ -2225,6 +2274,14 @@ bool TabModel::validateInputBroadcast(bool allowBusySource)
             stopInputBroadcast(i18nc("@info", "Live input broadcast stopped because a reviewed pane closed or changed context."));
             return false;
         }
+        if (target->hasSshInfo()) {
+            const QString blocker = inputBroadcastBlocker(*target);
+            if (!blocker.isEmpty()) {
+                stopInputBroadcast(i18nc("@info", "Live input broadcast stopped: %1", blocker));
+                return false;
+            }
+            continue; // The local SSH client cannot report the remote foreground process.
+        }
         const QString hardBlocker = groupInputHardBlocker(*target);
         if (!hardBlocker.isEmpty()) {
             stopInputBroadcast(i18nc("@info", "Live input broadcast stopped: %1", hardBlocker));
@@ -2233,7 +2290,7 @@ bool TabModel::validateInputBroadcast(bool allowBusySource)
         if (target->isBusy()) {
             if (target == source && allowBusySource) continue;
             m_inputBroadcastPaused = true;
-            m_inputBroadcastStatus = i18nc("@info", "Live input broadcast paused because a recipient is running a command. Resume when every recipient is idle.");
+            m_inputBroadcastStatus = i18nc("@info", "Live input broadcast paused because a local recipient is running a command. Resume when every local recipient is idle.");
             Q_EMIT inputBroadcastChanged();
             return false;
         }
@@ -2260,21 +2317,29 @@ void TabModel::handleInteractiveInput(TerminalSession &source, const QByteArray 
             stopInputBroadcast(i18nc("@info", "Live input broadcast stopped because a recipient changed context."));
             return false;
         }
-        const QString hardBlocker = groupInputHardBlocker(*target);
-        if (!hardBlocker.isEmpty()) {
-            stopInputBroadcast(i18nc("@info", "Live input broadcast stopped: %1", hardBlocker));
-            return false;
-        }
-        if (target->isBusy()) {
-            m_inputBroadcastPaused = true;
-            m_inputBroadcastStatus = i18nc("@info", "Live input broadcast paused because a recipient started a command.");
-            Q_EMIT inputBroadcastChanged();
-            return false;
-        }
-        const QString blocker = groupInputBlocker(*target);
-        if (!blocker.isEmpty()) {
-            stopInputBroadcast(i18nc("@info", "Live input broadcast stopped: %1", blocker));
-            return false;
+        if (target->hasSshInfo()) {
+            const QString blocker = inputBroadcastBlocker(*target);
+            if (!blocker.isEmpty()) {
+                stopInputBroadcast(i18nc("@info", "Live input broadcast stopped: %1", blocker));
+                return false;
+            }
+        } else {
+            const QString hardBlocker = groupInputHardBlocker(*target);
+            if (!hardBlocker.isEmpty()) {
+                stopInputBroadcast(i18nc("@info", "Live input broadcast stopped: %1", hardBlocker));
+                return false;
+            }
+            if (target->isBusy()) {
+                m_inputBroadcastPaused = true;
+                m_inputBroadcastStatus = i18nc("@info", "Live input broadcast paused because a local recipient started a command.");
+                Q_EMIT inputBroadcastChanged();
+                return false;
+            }
+            const QString blocker = groupInputBlocker(*target);
+            if (!blocker.isEmpty()) {
+                stopInputBroadcast(i18nc("@info", "Live input broadcast stopped: %1", blocker));
+                return false;
+            }
         }
         return true;
     };

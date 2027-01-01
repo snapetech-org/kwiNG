@@ -205,7 +205,7 @@ public:
     [[nodiscard]] bool inputBroadcastPaused() const { return m_inputBroadcastPaused; }
     [[nodiscard]] QString inputBroadcastStatus() const { return m_inputBroadcastStatus; }
     [[nodiscard]] QStringList inputBroadcastRecipientIds() const;
-    Q_INVOKABLE bool startInputBroadcast(const QVariantList &recipients);
+    Q_INVOKABLE bool startInputBroadcast(const QVariantList &recipients, bool acknowledgeRemoteRisk = false);
     Q_INVOKABLE bool pauseInputBroadcast();
     Q_INVOKABLE bool resumeInputBroadcast();
     Q_INVOKABLE void stopInputBroadcast(const QString &reason = {});
