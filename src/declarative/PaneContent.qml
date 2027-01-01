@@ -352,6 +352,8 @@ FocusScope {
         }
 
         onMultilinePasteRequested: (origin, text) => content.workspace.multilinePasteRequested(origin, text)
+        onPasteConfirmationRequested: (origin, text, multiline, controlCodes, large) =>
+            content.workspace.pasteConfirmationRequested(origin, text, multiline, controlCodes, large)
         onContextMenuRequested: position => {
             content.activate();
             content.workspace.contextMenuRequested(terminal, position);

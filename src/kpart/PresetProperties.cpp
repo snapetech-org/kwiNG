@@ -138,11 +138,11 @@ QVariant property(const TerminalSession *session, const QString &name)
     }
 
     if (name == u"HistorySize") {
-        return settings->scrollbackLines();
+        return session->scrollbackLines();
     }
 
     if (name == u"HistoryMode") {
-        return settings->scrollbackLines() == -1 ? 2 : (settings->scrollbackLines() == 0 ? 0 : 1);
+        return session->scrollbackLines() == -1 ? 2 : (session->scrollbackLines() == 0 ? 0 : 1);
     }
 
     if (name == u"SilenceSeconds") {
@@ -158,11 +158,12 @@ QVariant property(const TerminalSession *session, const QString &name)
     }
 
     if (name == u"CursorShape") {
-        return settings->cursorStyle() == u"beam" ? 1 : settings->cursorStyle() == u"underline" ? 2 : 0;
+        const QString style{session->presetCursorStyle().isEmpty() ? settings->cursorStyle() : session->presetCursorStyle()};
+        return style == u"beam" ? 1 : style == u"underline" ? 2 : 0;
     }
 
     if (name == u"BlinkingCursorEnabled") {
-        return settings->cursorBlinking();
+        return session->presetCursorBlinking() >= 0 ? session->presetCursorBlinking() == 1 : settings->cursorBlinking();
     }
 
     if (name == u"AutoCopySelectedText") {

@@ -15,6 +15,31 @@ Controls.Dialog {
     RemoteSystem { id: probe }
     readonly property var snapshot: probe.snapshot
     readonly property bool valid: !!snapshot.valid
+    property var selectedConnection: null
+
+    function requestSnapshot(): void {
+        if (probe.busy) return;
+        const route = selectedConnection ?? {};
+        probe.query(destination.text.trim(), processes.checked, route.connectionUser ?? "",
+            route.connectionPort ?? 0, route.connectionJumpHost ?? "", route.connectionEnvironment ?? [],
+            route.connectionIdentityFile ?? "", route.connectionProxyType ?? "", route.connectionProxyHost ?? "",
+            route.connectionProxyPort ?? 0);
+    }
+    function routeDescription(): string {
+        if (!selectedConnection) return "";
+        const parts = [];
+        if (selectedConnection.connectionUser) parts.push(KI18n.i18nc("@info", "user %1 from %2", selectedConnection.connectionUser, selectedConnection.connectionUserSource));
+        if ((selectedConnection.connectionPort ?? 0) > 0) parts.push(KI18n.i18nc("@info", "SSH port %1 from %2", selectedConnection.connectionPort, selectedConnection.connectionPortSource));
+        if (selectedConnection.connectionJumpHost) parts.push(KI18n.i18nc("@info", "jump chain %1 from %2", selectedConnection.connectionJumpHost, selectedConnection.connectionJumpHostSource));
+        if (selectedConnection.connectionIdentityFile) parts.push(KI18n.i18nc("@info", "identity file %1 from %2", selectedConnection.connectionIdentityFile, selectedConnection.connectionIdentityFileSource));
+        else if (selectedConnection.connectionIdentityFileSource) parts.push(KI18n.i18nc("@info", "OpenSSH default identity from %1", selectedConnection.connectionIdentityFileSource));
+        if (selectedConnection.connectionProxyType) parts.push(KI18n.i18nc("@info", "%1 proxy %2:%3 from %4",
+            selectedConnection.connectionProxyType, selectedConnection.connectionProxyHost,
+            selectedConnection.connectionProxyPort, selectedConnection.connectionProxySource));
+        (selectedConnection.connectionEnvironment ?? []).forEach(assignment => parts.push(KI18n.i18nc("@info", "environment %1", assignment)));
+        return parts.join(" · ");
+    }
+
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 42)
@@ -26,12 +51,13 @@ Controls.Dialog {
         aliases.model = sessionModel.sshAliases();
         connections.currentIndex = -1;
         aliases.currentIndex = -1;
+        selectedConnection = null;
         destination.clear();
         processes.checked = false;
         periodic.checked = false;
     }
     onOpened: destination.forceActiveFocus()
-    onClosed: { periodic.checked = false; probe.clear(); destination.clear(); query.clear(); }
+    onClosed: { periodic.checked = false; probe.clear(); destination.clear(); query.clear(); selectedConnection = null; }
     Connections {
         target: probe
         function onChanged(): void {
@@ -42,13 +68,13 @@ Controls.Dialog {
         interval: 15000
         repeat: true
         running: dialog.visible && periodic.checked && destination.text.trim().length > 0
-        onTriggered: { if (!probe.busy) probe.query(destination.text.trim(), processes.checked); }
+        onTriggered: dialog.requestSnapshot()
     }
     function gib(kib: double): string { return (kib / 1048576).toFixed(2); }
     contentItem: ColumnLayout {
         Controls.Label {
             Layout.fillWidth: true
-            text: KI18n.i18nc("@info", "Request a fixed read-only Linux snapshot through OpenSSH. A trusted host key and noninteractive authentication are required. No command arguments, environments, passwords or process-killing actions are collected or executed.")
+            text: KI18n.i18nc("@info", "Request a fixed read-only Linux snapshot through OpenSSH. A trusted host key and noninteractive authentication are required. The selected saved identity file and environment profile are applied through OpenSSH; arbitrary command input, passwords and process-killing actions are not collected or executed.")
             wrapMode: Text.WordWrap
         }
         GridLayout {
@@ -61,7 +87,10 @@ Controls.Dialog {
                 displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Saved connections…") : currentText
                 Accessible.name: displayText
                 enabled: !probe.busy && !periodic.checked
-                onActivated: destination.text = model[currentIndex].value
+                onActivated: {
+                    dialog.selectedConnection = model[currentIndex];
+                    destination.text = model[currentIndex].value;
+                }
             }
             Controls.ComboBox {
                 id: aliases
@@ -69,7 +98,7 @@ Controls.Dialog {
                 displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "SSH aliases…") : currentText
                 Accessible.name: displayText
                 enabled: !probe.busy && !periodic.checked
-                onActivated: destination.text = currentText
+                onActivated: { dialog.selectedConnection = null; destination.text = currentText; }
             }
             Controls.TextField {
                 id: destination
@@ -84,7 +113,7 @@ Controls.Dialog {
                 enabled: probe.busy || (probe.available && destination.text.trim().length > 0)
                 onClicked: {
                     if (probe.busy) { periodic.checked = false; probe.cancel(); }
-                    else probe.query(destination.text.trim(), processes.checked);
+                    else dialog.requestSnapshot();
                 }
             }
             Controls.CheckBox {
@@ -97,6 +126,14 @@ Controls.Dialog {
                 text: KI18n.i18nc("@option:check", "Refresh every 15 seconds while open")
                 enabled: checked || (dialog.valid && !probe.busy && dialog.snapshot.destination === destination.text.trim())
             }
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: dialog.routeDescription().length > 0
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "Saved route: %1", dialog.routeDescription())
+            Accessible.name: text
         }
         Kirigami.InlineMessage {
             Layout.fillWidth: true

@@ -22,6 +22,7 @@ Controls.Dialog {
     readonly property string helpTopic: editDialog.visible ? "remote-edit" : "remoteFilesAction"
     required property TabModel sessionModel
     property var selected: null
+    property var selectedConnection: null
     property string downloadName: ""
     property bool downloadTree: false
     property bool confirmDisconnect: false
@@ -69,6 +70,7 @@ Controls.Dialog {
     standardButtons: Controls.Dialog.Close
     onAboutToShow: {
         selected = null;
+        selectedConnection = null;
         filter.text = browser.page.filter;
         hidden.checked = browser.page.hidden;
         connection.currentIndex = -1;
@@ -83,6 +85,7 @@ Controls.Dialog {
         pager.clear();
         filter.clear();
         selected = null;
+        selectedConnection = null;
         downloadName = "";
         confirmDisconnect = false;
         browser.cancelPreview();
@@ -448,7 +451,7 @@ Controls.Dialog {
     contentItem: ColumnLayout {
         Controls.Label {
             Layout.fillWidth: true
-            text: KI18n.i18nc("@info", "The KDE SFTP worker handles authentication and host verification. Enter the actual SSH user and host; OpenSSH aliases, jump hosts and custom config may not resolve the same way. No password is stored by kwiNG.")
+            text: KI18n.i18nc("@info", "The KDE SFTP worker handles authentication and host verification. Enter the actual SSH user and host; OpenSSH aliases, jump hosts, proxy routes and custom config may not resolve the same way. No password is stored by kwiNG.")
             wrapMode: Text.WordWrap
         }
         Kirigami.InlineMessage {
@@ -468,7 +471,14 @@ Controls.Dialog {
                 textRole: "name"
                 displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Saved destinations…") : currentText
                 Accessible.name: KI18n.i18nc("@info:accessibility", "Saved destinations")
-                onActivated: destination.text = model[currentIndex].value
+                onActivated: {
+                    const record = model[currentIndex];
+                    dialog.selectedConnection = record;
+                    const destinationValue = record.value;
+                    destination.text = destinationValue.includes("@") || !record.connectionUser
+                        ? destinationValue : record.connectionUser + "@" + destinationValue;
+                    port.value = (record.connectionPort ?? 0) > 0 ? record.connectionPort : 22;
+                }
             }
             Controls.TextField {
                 id: destination
@@ -482,6 +492,30 @@ Controls.Dialog {
                 from: 1; to: 65535; value: 22; editable: true
                 Accessible.name: KI18n.i18nc("@info:accessibility", "SSH port")
             }
+        }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: !dialog.connected && !!dialog.selectedConnection?.connectionJumpHost
+            type: Kirigami.MessageType.Warning
+            text: KI18n.i18nc("@info", "This saved host has jump chain %1. The KDE SFTP browser uses libssh and cannot apply this per-host chain; configure a supported route in OpenSSH or use the interactive SFTP console.", dialog.selectedConnection?.connectionJumpHost ?? "")
+        }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: !dialog.connected && (dialog.selectedConnection?.connectionEnvironment?.length ?? 0) > 0
+            type: Kirigami.MessageType.Warning
+            text: KI18n.i18nc("@info", "This saved host sends SSH environment variables through OpenSSH. The KDE SFTP browser uses libssh and cannot apply these SetEnv values; use the interactive SFTP console to send them.")
+        }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: !dialog.connected && !!dialog.selectedConnection?.connectionIdentityFile
+            type: Kirigami.MessageType.Warning
+            text: KI18n.i18nc("@info", "This saved host prefers identity file %1. The KDE SFTP browser uses libssh and cannot apply the OpenSSH identity-file selection; use the interactive SFTP console to use this key.", dialog.selectedConnection?.connectionIdentityFile ?? "")
+        }
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: !dialog.connected && !!dialog.selectedConnection?.connectionProxyType
+            type: Kirigami.MessageType.Warning
+            text: KI18n.i18nc("@info", "This saved host uses a %1 proxy route. The KDE SFTP browser uses libssh and cannot apply the OpenSSH proxy route; use the interactive SFTP console.", dialog.selectedConnection?.connectionProxyType ?? "")
         }
         RowLayout {
             Layout.fillWidth: true

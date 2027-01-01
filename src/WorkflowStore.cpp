@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QCryptographicHash>
+#include <QCoreApplication>
 #include <QLockFile>
 #include <QSet>
 #include <QColor>
@@ -530,11 +531,425 @@ bool validSnippetMetadata(const QJsonObject &metadata, const QJsonObject &record
     return true;
 }
 
+bool validHostGroupPath(const QString &path)
+{
+    if (path.isEmpty()) return true;
+    if (path.size() > 160 || path != path.trimmed()) return false;
+    const auto parts = path.split(QLatin1Char('/'), Qt::KeepEmptyParts);
+    if (parts.size() > 5) return false;
+    return std::ranges::all_of(parts, [](const QString &part) {
+        return validSnippetLabel(part, 48, false) && !part.contains(QLatin1Char('/'));
+    });
+}
+
+bool validSshUser(const QString &user)
+{
+    if (user.isEmpty()) return true;
+    static const QRegularExpression pattern(QStringLiteral("\\A[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,63}\\z"));
+    return pattern.match(user).hasMatch();
+}
+
+bool validSshProxyHost(const QString &host)
+{
+    static const QRegularExpression pattern(QStringLiteral("\\A(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,253}|[a-fA-F0-9:]{2,45})\\z"));
+    return pattern.match(host).hasMatch() && !host.contains(QStringLiteral(":::"));
+}
+
+bool validSshProxyProfile(const QString &type, const QString &host, int port)
+{
+    if (type.isEmpty()) return host.isEmpty() && port == 0;
+    return (type == QLatin1String("http") || type == QLatin1String("socks5"))
+        && validSshProxyHost(host) && port >= 1 && port <= 65535;
+}
+
+bool validStoredSshProxy(const QJsonObject &fields)
+{
+    const auto type = fields.value(QStringLiteral("proxyType"));
+    const auto host = fields.value(QStringLiteral("proxyHost"));
+    const auto port = fields.value(QStringLiteral("proxyPort"));
+    const auto useDefault = fields.value(QStringLiteral("useDefaultProxy"));
+    if ((fields.contains(QStringLiteral("proxyType")) && !type.isString())
+        || (fields.contains(QStringLiteral("proxyHost")) && !host.isString())
+        || (fields.contains(QStringLiteral("proxyPort")) && (!port.isDouble() || port.toInt(-1) < 0 || port.toInt(-1) > 65535
+            || port.toDouble() != port.toInt(-1)))
+        || (fields.contains(QStringLiteral("useDefaultProxy")) && !useDefault.isBool())) return false;
+    const auto proxyType = type.toString();
+    const auto proxyHost = host.toString();
+    const auto proxyPort = port.toInt();
+    return validSshProxyProfile(proxyType, proxyHost, proxyPort)
+        && !(useDefault.toBool() && !proxyType.isEmpty());
+}
+
+bool validIdentityFileReference(const QString &path)
+{
+    return path.isEmpty() || (path.size() <= 4096 && path == path.trimmed() && validText(path)
+        && QFileInfo(path).isAbsolute() && !path.contains(QLatin1Char('\n')) && !path.contains(QLatin1Char('\r'))
+        && !path.contains(QLatin1Char('\t')));
+}
+
+QString canonicalSshIdentityFile(const QString &path)
+{
+    if (path.isEmpty()) return {};
+    if (!validIdentityFileReference(path)) return {};
+    const QFileInfo info(path);
+    if (!info.isFile() || info.isSymLink() || !info.isReadable()) return {};
+    const auto canonical = info.canonicalFilePath();
+    return canonical.isEmpty() || canonical.size() > 4096 ? QString{} : canonical;
+}
+
+struct SshEnvironmentRules {
+    QJsonObject assignments;
+    QJsonArray removals;
+};
+
+bool validEnvironmentName(const QString &name)
+{
+    static const QRegularExpression pattern(QStringLiteral("\\A[A-Za-z_][A-Za-z0-9_]{0,63}\\z"));
+    return pattern.match(name).hasMatch();
+}
+
+bool validEnvironmentValue(const QString &value)
+{
+    return value.toUtf8().size() <= 1024 && validText(value) && !value.contains(QLatin1Char('\n'))
+        && !value.contains(QLatin1Char('\r')) && !value.contains(QLatin1Char('\t'));
+}
+
+std::optional<SshEnvironmentRules> parseSshEnvironmentRules(const QString &text)
+{
+    if (text.toUtf8().size() > 8192 || !validText(text) || text.contains(QLatin1Char('\r'))
+        || text.contains(QLatin1Char('\t'))) return std::nullopt;
+    SshEnvironmentRules result;
+    QSet<QString> names;
+    qsizetype totalValueBytes = 0;
+    const auto lines = text.split(QLatin1Char('\n'), Qt::KeepEmptyParts);
+    for (const auto &line : lines) {
+        if (line.isEmpty()) continue;
+        QString name;
+        bool remove = false;
+        QString value;
+        if (line.startsWith(QLatin1Char('-'))) {
+            remove = true;
+            name = line.mid(1);
+        } else {
+            const auto equals = line.indexOf(QLatin1Char('='));
+            if (equals <= 0) return std::nullopt;
+            name = line.left(equals);
+            value = line.mid(equals + 1);
+            if (!validEnvironmentValue(value)) return std::nullopt;
+            totalValueBytes += value.toUtf8().size();
+        }
+        if (!validEnvironmentName(name) || names.contains(name)) return std::nullopt;
+        names.insert(name);
+        if (remove) result.removals.append(name);
+        else result.assignments.insert(name, value);
+        if (names.size() > 16 || totalValueBytes > 4096) return std::nullopt;
+    }
+    return result;
+}
+
+bool validStoredSshEnvironment(const QJsonObject &assignments, const QJsonArray &removals)
+{
+    if (assignments.size() > 16 || removals.size() > 16) return false;
+    QSet<QString> names;
+    qsizetype totalValueBytes = 0;
+    for (auto it = assignments.constBegin(); it != assignments.constEnd(); ++it) {
+        if (!validEnvironmentName(it.key()) || !it.value().isString() || !validEnvironmentValue(it.value().toString())) return false;
+        names.insert(it.key());
+        totalValueBytes += it.value().toString().toUtf8().size();
+    }
+    for (const auto &value : removals) {
+        const auto name = value.toString();
+        if (!value.isString() || !validEnvironmentName(name) || names.contains(name)) return false;
+        names.insert(name);
+    }
+    return names.size() <= 16 && totalValueBytes <= 4096;
+}
+
+QString environmentRulesText(const QJsonObject &assignments, const QJsonArray &removals)
+{
+    QStringList lines;
+    for (const auto &name : assignments.keys()) lines.append(name + QLatin1Char('=') + assignments.value(name).toString());
+    for (const auto &value : removals) lines.append(QLatin1Char('-') + value.toString());
+    return lines.join(QLatin1Char('\n'));
+}
+
+bool validJumpHost(const QString &host)
+{
+    if (host.isEmpty()) return true;
+    const auto hops = host.split(QLatin1Char(','), Qt::KeepEmptyParts);
+    return !hops.isEmpty() && std::ranges::all_of(hops, [](const QString &hop) {
+        return validDestination(hop) && !hop.startsWith(QLatin1Char('-'));
+    });
+}
+
+bool validHostMetadata(const QJsonObject &metadata, const QJsonObject &records)
+{
+    if (metadata.size() > MaxEntries) return false;
+    for (auto it = metadata.constBegin(); it != metadata.constEnd(); ++it) {
+        if (!records.contains(it.key()) || !validName(it.key()) || !it.value().isObject()) return false;
+        const auto fields = it.value().toObject();
+        const auto tags = fields.value(QStringLiteral("tags")).toArray();
+        const auto environment = fields.value(QStringLiteral("environment"));
+        const auto unsetEnvironment = fields.value(QStringLiteral("unsetEnvironment"));
+        if (fields.size() < 2 || fields.size() > 13 || !fields.value(QStringLiteral("groupPath")).isString()
+            || !fields.value(QStringLiteral("tags")).isArray()
+            || !validHostGroupPath(fields.value(QStringLiteral("groupPath")).toString()) || tags.size() > 12) return false;
+        if ((fields.contains(QStringLiteral("user"))
+                && (!fields.value(QStringLiteral("user")).isString() || !validSshUser(fields.value(QStringLiteral("user")).toString())))
+            || (fields.contains(QStringLiteral("port"))
+                && (!fields.value(QStringLiteral("port")).isDouble() || fields.value(QStringLiteral("port")).toInt(-1) < 0
+                    || fields.value(QStringLiteral("port")).toInt(-1) > 65535
+                    || fields.value(QStringLiteral("port")).toDouble() != fields.value(QStringLiteral("port")).toInt(-1)))
+            || (fields.contains(QStringLiteral("jumpHost"))
+                && (!fields.value(QStringLiteral("jumpHost")).isString() || !validJumpHost(fields.value(QStringLiteral("jumpHost")).toString())))
+            || (fields.contains(QStringLiteral("environment")) && !environment.isObject())
+            || (fields.contains(QStringLiteral("unsetEnvironment")) && !unsetEnvironment.isArray())
+            || (fields.contains(QStringLiteral("identityFile"))
+                && (!fields.value(QStringLiteral("identityFile")).isString()
+                    || !validIdentityFileReference(fields.value(QStringLiteral("identityFile")).toString())))
+            || (fields.contains(QStringLiteral("useDefaultIdentity")) && !fields.value(QStringLiteral("useDefaultIdentity")).isBool())
+            || (!fields.value(QStringLiteral("identityFile")).toString().isEmpty()
+                && fields.value(QStringLiteral("useDefaultIdentity")).toBool())
+            || !validStoredSshProxy(fields)
+            || !validStoredSshEnvironment(environment.toObject(), unsetEnvironment.toArray())) return false;
+        if (std::ranges::any_of(fields.keys(), [](const QString &key) {
+                return key != QLatin1String("groupPath") && key != QLatin1String("tags") && key != QLatin1String("user")
+                    && key != QLatin1String("port") && key != QLatin1String("jumpHost")
+                    && key != QLatin1String("environment") && key != QLatin1String("unsetEnvironment")
+                    && key != QLatin1String("identityFile") && key != QLatin1String("useDefaultIdentity")
+                    && key != QLatin1String("proxyType") && key != QLatin1String("proxyHost")
+                    && key != QLatin1String("proxyPort") && key != QLatin1String("useDefaultProxy");
+            })) return false;
+        QSet<QString> seen;
+        for (const auto &tag : tags) {
+            if (!tag.isString() || !validSnippetLabel(tag.toString(), 32, false)) return false;
+            const auto normalized = tag.toString().toCaseFolded();
+            if (seen.contains(normalized)) return false;
+            seen.insert(normalized);
+        }
+    }
+    return true;
+}
+
+bool validHostGroupSettings(const QJsonObject &settings)
+{
+    if (settings.size() > MaxEntries) return false;
+    for (auto it = settings.constBegin(); it != settings.constEnd(); ++it) {
+        if (!validHostGroupPath(it.key()) || it.key().isEmpty() || !it.value().isObject()) return false;
+        const auto fields = it.value().toObject();
+        const auto port = fields.value(QStringLiteral("port"));
+        const auto environment = fields.value(QStringLiteral("environment"));
+        const auto unsetEnvironment = fields.value(QStringLiteral("unsetEnvironment"));
+        if (fields.size() < 3 || fields.size() > 11 || !fields.value(QStringLiteral("user")).isString()
+            || !validSshUser(fields.value(QStringLiteral("user")).toString()) || !port.isDouble()
+            || port.toInt(-1) < 0 || port.toInt(-1) > 65535 || port.toDouble() != port.toInt(-1)
+            || !fields.value(QStringLiteral("jumpHost")).isString()
+            || !validJumpHost(fields.value(QStringLiteral("jumpHost")).toString())
+            || (fields.contains(QStringLiteral("environment")) && !environment.isObject())
+            || (fields.contains(QStringLiteral("unsetEnvironment")) && !unsetEnvironment.isArray())
+            || (fields.contains(QStringLiteral("identityFile"))
+                && (!fields.value(QStringLiteral("identityFile")).isString()
+                    || !validIdentityFileReference(fields.value(QStringLiteral("identityFile")).toString())))
+            || (fields.contains(QStringLiteral("useDefaultIdentity")) && !fields.value(QStringLiteral("useDefaultIdentity")).isBool())
+            || (!fields.value(QStringLiteral("identityFile")).toString().isEmpty()
+                && fields.value(QStringLiteral("useDefaultIdentity")).toBool())
+            || !validStoredSshProxy(fields)
+            || !validStoredSshEnvironment(environment.toObject(), unsetEnvironment.toArray())) return false;
+        if (std::ranges::any_of(fields.keys(), [](const QString &key) {
+                return key != QLatin1String("user") && key != QLatin1String("port") && key != QLatin1String("jumpHost")
+                    && key != QLatin1String("environment") && key != QLatin1String("unsetEnvironment")
+                    && key != QLatin1String("identityFile") && key != QLatin1String("useDefaultIdentity")
+                    && key != QLatin1String("proxyType") && key != QLatin1String("proxyHost")
+                    && key != QLatin1String("proxyPort") && key != QLatin1String("useDefaultProxy");
+            })) return false;
+    }
+    return true;
+}
+
 QJsonObject snippetMetadataValue(const QJsonObject &metadata, const QString &name)
 {
     const auto value = metadata.value(name);
     return value.isObject() ? value.toObject()
         : QJsonObject{{QStringLiteral("group"), QString{}}, {QStringLiteral("tags"), QJsonArray{}}};
+}
+
+QJsonObject hostMetadataValue(const QJsonObject &metadata, const QString &name)
+{
+    const auto value = metadata.value(name);
+    const auto fields = value.toObject();
+    return {{QStringLiteral("groupPath"), fields.value(QStringLiteral("groupPath")).toString()},
+        {QStringLiteral("tags"), fields.value(QStringLiteral("tags")).isArray() ? fields.value(QStringLiteral("tags")) : QJsonArray{}},
+        {QStringLiteral("user"), fields.value(QStringLiteral("user")).toString()},
+        {QStringLiteral("port"), fields.value(QStringLiteral("port")).toInt()},
+        {QStringLiteral("jumpHost"), fields.value(QStringLiteral("jumpHost")).toString()},
+        {QStringLiteral("environment"), fields.value(QStringLiteral("environment")).toObject()},
+        {QStringLiteral("unsetEnvironment"), fields.value(QStringLiteral("unsetEnvironment")).toArray()},
+        {QStringLiteral("identityFile"), fields.value(QStringLiteral("identityFile")).toString()},
+        {QStringLiteral("useDefaultIdentity"), fields.value(QStringLiteral("useDefaultIdentity")).toBool()},
+        {QStringLiteral("proxyType"), fields.value(QStringLiteral("proxyType")).toString()},
+        {QStringLiteral("proxyHost"), fields.value(QStringLiteral("proxyHost")).toString()},
+        {QStringLiteral("proxyPort"), fields.value(QStringLiteral("proxyPort")).toInt()},
+        {QStringLiteral("useDefaultProxy"), fields.value(QStringLiteral("useDefaultProxy")).toBool()}};
+}
+
+QStringList hostGroupAncestors(const QString &path)
+{
+    QStringList result;
+    QString current;
+    for (const auto &part : path.split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
+        current = current.isEmpty() ? part : current + QLatin1Char('/') + part;
+        result.append(current);
+    }
+    return result;
+}
+
+QJsonObject groupSettingsForPath(const QJsonObject &settings, const QString &groupPath)
+{
+    QJsonObject result;
+    for (const auto &ancestor : hostGroupAncestors(groupPath)) {
+        if (settings.contains(ancestor)) {
+            const auto fields = settings.value(ancestor).toObject();
+            result.insert(ancestor, QJsonObject{{QStringLiteral("user"), fields.value(QStringLiteral("user"))},
+                {QStringLiteral("port"), fields.value(QStringLiteral("port"))},
+                {QStringLiteral("jumpHost"), fields.value(QStringLiteral("jumpHost"))},
+                {QStringLiteral("environment"), fields.value(QStringLiteral("environment")).toObject()},
+                {QStringLiteral("unsetEnvironment"), fields.value(QStringLiteral("unsetEnvironment")).toArray()},
+                {QStringLiteral("identityFile"), fields.value(QStringLiteral("identityFile")).toString()},
+                {QStringLiteral("useDefaultIdentity"), fields.value(QStringLiteral("useDefaultIdentity")).toBool()},
+                {QStringLiteral("proxyType"), fields.value(QStringLiteral("proxyType")).toString()},
+                {QStringLiteral("proxyHost"), fields.value(QStringLiteral("proxyHost")).toString()},
+                {QStringLiteral("proxyPort"), fields.value(QStringLiteral("proxyPort")).toInt()},
+                {QStringLiteral("useDefaultProxy"), fields.value(QStringLiteral("useDefaultProxy")).toBool()}});
+        }
+    }
+    return result;
+}
+
+void mergeGroupSettingsForPath(QJsonObject &local, const QJsonObject &incoming, const QString &groupPath, bool complete)
+{
+    for (const auto &ancestor : hostGroupAncestors(groupPath)) {
+        if (incoming.contains(ancestor)) local.insert(ancestor, incoming.value(ancestor));
+        else if (complete) local.remove(ancestor);
+    }
+}
+
+QVariantMap resolvedSshSettings(const QString &groupPath, const QJsonObject &groupSettings,
+                                const QString &userOverride, int portOverride, const QString &jumpHostOverride,
+                                const QString &destination, const QString &environmentOverride = {},
+                                const QString &identityFileOverride = {}, bool useDefaultIdentity = false,
+                                const QString &proxyTypeOverride = {}, const QString &proxyHostOverride = {},
+                                int proxyPortOverride = 0, bool useDefaultProxy = false)
+{
+    QVariantMap result{{QStringLiteral("user"), QString{}}, {QStringLiteral("userSource"), QString{}},
+        {QStringLiteral("port"), 0}, {QStringLiteral("portSource"), QString{}},
+        {QStringLiteral("jumpHost"), QString{}}, {QStringLiteral("jumpHostSource"), QString{}},
+        {QStringLiteral("identityFile"), QString{}}, {QStringLiteral("identityFileSource"), QString{}},
+        {QStringLiteral("proxyType"), QString{}}, {QStringLiteral("proxyHost"), QString{}},
+        {QStringLiteral("proxyPort"), 0}, {QStringLiteral("proxySource"), QString{}}};
+    QJsonObject effectiveEnvironment;
+    QVariantMap environmentSources;
+    for (const auto &ancestor : hostGroupAncestors(groupPath)) {
+        const auto fields = groupSettings.value(ancestor).toObject();
+        const auto user = fields.value(QStringLiteral("user")).toString();
+        const int port = fields.value(QStringLiteral("port")).toInt();
+        const auto jump = fields.value(QStringLiteral("jumpHost")).toString();
+        const auto identityFile = fields.value(QStringLiteral("identityFile")).toString();
+        const auto proxyType = fields.value(QStringLiteral("proxyType")).toString();
+        if (!user.isEmpty()) {
+            result.insert(QStringLiteral("user"), user);
+            result.insert(QStringLiteral("userSource"), ancestor);
+        }
+        if (port > 0) {
+            result.insert(QStringLiteral("port"), port);
+            result.insert(QStringLiteral("portSource"), ancestor);
+        }
+        if (!jump.isEmpty()) {
+            result.insert(QStringLiteral("jumpHost"), jump);
+            result.insert(QStringLiteral("jumpHostSource"), ancestor);
+        }
+        if (fields.value(QStringLiteral("useDefaultIdentity")).toBool()) {
+            result.insert(QStringLiteral("identityFile"), QString{});
+            result.insert(QStringLiteral("identityFileSource"), ancestor);
+        } else if (!identityFile.isEmpty()) {
+            result.insert(QStringLiteral("identityFile"), identityFile);
+            result.insert(QStringLiteral("identityFileSource"), ancestor);
+        }
+        if (fields.value(QStringLiteral("useDefaultProxy")).toBool()) {
+            result.insert(QStringLiteral("proxyType"), QString{});
+            result.insert(QStringLiteral("proxyHost"), QString{});
+            result.insert(QStringLiteral("proxyPort"), 0);
+            result.insert(QStringLiteral("proxySource"), ancestor);
+        } else if (!proxyType.isEmpty()) {
+            result.insert(QStringLiteral("proxyType"), proxyType);
+            result.insert(QStringLiteral("proxyHost"), fields.value(QStringLiteral("proxyHost")).toString());
+            result.insert(QStringLiteral("proxyPort"), fields.value(QStringLiteral("proxyPort")).toInt());
+            result.insert(QStringLiteral("proxySource"), ancestor);
+        }
+        for (const auto &nameValue : fields.value(QStringLiteral("unsetEnvironment")).toArray()) {
+            const auto name = nameValue.toString();
+            effectiveEnvironment.remove(name);
+            environmentSources.remove(name);
+        }
+        const auto groupEnvironment = fields.value(QStringLiteral("environment")).toObject();
+        for (auto it = groupEnvironment.constBegin(); it != groupEnvironment.constEnd(); ++it) {
+            effectiveEnvironment.insert(it.key(), it.value());
+            environmentSources.insert(it.key(), ancestor);
+        }
+    }
+    if (!userOverride.isEmpty()) {
+        result.insert(QStringLiteral("user"), userOverride);
+        result.insert(QStringLiteral("userSource"), QStringLiteral("host override"));
+    }
+    if (portOverride > 0) {
+        result.insert(QStringLiteral("port"), portOverride);
+        result.insert(QStringLiteral("portSource"), QStringLiteral("host override"));
+    }
+    if (!jumpHostOverride.isEmpty()) {
+        result.insert(QStringLiteral("jumpHost"), jumpHostOverride);
+        result.insert(QStringLiteral("jumpHostSource"), QStringLiteral("host override"));
+    }
+    if (useDefaultIdentity) {
+        result.insert(QStringLiteral("identityFile"), QString{});
+        result.insert(QStringLiteral("identityFileSource"), QStringLiteral("host override"));
+    } else if (!identityFileOverride.isEmpty()) {
+        result.insert(QStringLiteral("identityFile"), identityFileOverride);
+        result.insert(QStringLiteral("identityFileSource"), QStringLiteral("host override"));
+    }
+    if (useDefaultProxy) {
+        result.insert(QStringLiteral("proxyType"), QString{});
+        result.insert(QStringLiteral("proxyHost"), QString{});
+        result.insert(QStringLiteral("proxyPort"), 0);
+        result.insert(QStringLiteral("proxySource"), QStringLiteral("host override"));
+    } else if (!proxyTypeOverride.isEmpty()) {
+        result.insert(QStringLiteral("proxyType"), proxyTypeOverride);
+        result.insert(QStringLiteral("proxyHost"), proxyHostOverride);
+        result.insert(QStringLiteral("proxyPort"), proxyPortOverride);
+        result.insert(QStringLiteral("proxySource"), QStringLiteral("host override"));
+    }
+    const auto hostRules = parseSshEnvironmentRules(environmentOverride);
+    if (hostRules) {
+        for (const auto &nameValue : hostRules->removals) {
+            const auto name = nameValue.toString();
+            effectiveEnvironment.remove(name);
+            environmentSources.remove(name);
+        }
+        for (auto it = hostRules->assignments.constBegin(); it != hostRules->assignments.constEnd(); ++it) {
+            effectiveEnvironment.insert(it.key(), it.value());
+            environmentSources.insert(it.key(), QStringLiteral("host override"));
+        }
+    }
+    QStringList effectiveAssignments;
+    for (const auto &name : effectiveEnvironment.keys()) {
+        effectiveAssignments.append(name + QLatin1Char('=') + effectiveEnvironment.value(name).toString());
+    }
+    result.insert(QStringLiteral("environment"), effectiveAssignments);
+    result.insert(QStringLiteral("environmentSources"), environmentSources);
+    const int at = destination.indexOf(QLatin1Char('@'));
+    if (at > 0) {
+        result.insert(QStringLiteral("user"), destination.left(at));
+        result.insert(QStringLiteral("userSource"), QStringLiteral("destination"));
+    }
+    return result;
 }
 
 QJsonObject readSnippetMetadata()
@@ -547,6 +962,31 @@ QJsonObject readSnippetMetadata()
     if (!doc.isObject() || doc.object().value(QStringLiteral("version")).toInt() != 1
         || !doc.object().value(QStringLiteral("snippetMetadata")).isObject()) return {};
     return doc.object().value(QStringLiteral("snippetMetadata")).toObject();
+}
+
+QJsonObject readHostMetadata()
+{
+    const QString name = path(Kind::Hosts);
+    if (name.isEmpty() || QFileInfo(name).isSymLink() || !QFileInfo(name).isFile()) return {};
+    QFile file(name);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > MaxBytes) return {};
+    const auto doc = QJsonDocument::fromJson(file.read(MaxBytes + 1));
+    if (!doc.isObject() || doc.object().value(QStringLiteral("version")).toInt() != 1
+        || !doc.object().value(QStringLiteral("hostMetadata")).isObject()) return {};
+    return doc.object().value(QStringLiteral("hostMetadata")).toObject();
+}
+
+QJsonObject readHostGroupSettings()
+{
+    const QString name = path(Kind::Hosts);
+    if (name.isEmpty() || QFileInfo(name).isSymLink() || !QFileInfo(name).isFile()) return {};
+    QFile file(name);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > MaxBytes) return {};
+    const auto doc = QJsonDocument::fromJson(file.read(MaxBytes + 1));
+    if (!doc.isObject() || doc.object().value(QStringLiteral("version")).toInt() != 1
+        || !doc.object().value(QStringLiteral("hostGroupSettings")).isObject()) return {};
+    const auto settings = doc.object().value(QStringLiteral("hostGroupSettings")).toObject();
+    return validHostGroupSettings(settings) ? settings : QJsonObject{};
 }
 
 // Distinguish a missing file from a damaged file: never overwrite unreadable data.
@@ -580,6 +1020,14 @@ std::optional<QJsonObject> load(Kind kind)
     if (kind == Kind::Snippets && doc.object().contains(QStringLiteral("snippetMetadata"))) {
         const auto metadata = doc.object().value(QStringLiteral("snippetMetadata"));
         if (!metadata.isObject() || !validSnippetMetadata(metadata.toObject(), records)) return std::nullopt;
+    }
+    if (kind == Kind::Hosts && doc.object().contains(QStringLiteral("hostMetadata"))) {
+        const auto metadata = doc.object().value(QStringLiteral("hostMetadata"));
+        if (!metadata.isObject() || !validHostMetadata(metadata.toObject(), records)) return std::nullopt;
+    }
+    if (kind == Kind::Hosts && doc.object().contains(QStringLiteral("hostGroupSettings"))) {
+        const auto settings = doc.object().value(QStringLiteral("hostGroupSettings"));
+        if (!settings.isObject() || !validHostGroupSettings(settings.toObject())) return std::nullopt;
     }
     return records;
 }
@@ -629,6 +1077,9 @@ QString portablePath(const QUrl &url)
 struct ImportDocument {
     QJsonObject entries;
     QJsonObject snippetMetadata;
+    QJsonObject hostMetadata;
+    QJsonObject hostGroupSettings;
+    bool hostGroupSettingsPresent = false;
     QByteArray bytes;
 };
 
@@ -651,7 +1102,20 @@ std::optional<ImportDocument> decodePortable(Kind kind,const QByteArray &bytes)
         if (kind != Kind::Snippets || !value.isObject() || !validSnippetMetadata(value.toObject(), records)) return std::nullopt;
         metadata = value.toObject();
     }
-    return ImportDocument{records, metadata, bytes};
+    QJsonObject hostMetadata;
+    if (doc.object().contains(QStringLiteral("hostMetadata"))) {
+        const auto value = doc.object().value(QStringLiteral("hostMetadata"));
+        if (kind != Kind::Hosts || !value.isObject() || !validHostMetadata(value.toObject(), records)) return std::nullopt;
+        hostMetadata = value.toObject();
+    }
+    QJsonObject hostGroupSettings;
+    if (doc.object().contains(QStringLiteral("hostGroupSettings"))) {
+        const auto value = doc.object().value(QStringLiteral("hostGroupSettings"));
+        if (kind != Kind::Hosts || !value.isObject() || !validHostGroupSettings(value.toObject())) return std::nullopt;
+        hostGroupSettings = value.toObject();
+    }
+    return ImportDocument{records, metadata, hostMetadata, hostGroupSettings,
+        doc.object().contains(QStringLiteral("hostGroupSettings")), bytes};
 }
 
 std::optional<ImportDocument> portableDocument(Kind kind, const QUrl &url)
@@ -673,11 +1137,16 @@ QString importRevision(const ImportDocument &document, Kind kind, const QJsonObj
     hash.addData(QByteArrayView("\0", 1));
     QJsonObject snapshot{{QStringLiteral("entries"), local}};
     if (kind == Kind::Snippets) snapshot.insert(QStringLiteral("snippetMetadata"), metadata);
+    if (kind == Kind::Hosts) {
+        snapshot.insert(QStringLiteral("hostMetadata"), metadata);
+        snapshot.insert(QStringLiteral("hostGroupSettings"), readHostGroupSettings());
+    }
     hash.addData(QJsonDocument(snapshot).toJson(QJsonDocument::Compact));
     return QString::fromLatin1(hash.result().toHex());
 }
 
-bool write(Kind kind, const QJsonObject &records, std::optional<QJsonObject> snippetMetadata = std::nullopt)
+bool write(Kind kind, const QJsonObject &records, std::optional<QJsonObject> metadataOverride = std::nullopt,
+           std::optional<QJsonObject> groupSettingsOverride = std::nullopt)
 {
     const auto name = path(kind);
     if (name.isEmpty() || records.size() > MaxEntries || QFileInfo(name).isSymLink()
@@ -685,14 +1154,22 @@ bool write(Kind kind, const QJsonObject &records, std::optional<QJsonObject> sni
         return false;
     }
     QJsonObject document{{QStringLiteral("version"), 1}, {QStringLiteral("entries"), records}};
-    if (kind == Kind::Snippets) {
-        QJsonObject metadata = snippetMetadata.value_or(readSnippetMetadata());
+    if (kind == Kind::Snippets || kind == Kind::Hosts) {
+        QJsonObject metadata = metadataOverride.value_or(kind == Kind::Snippets ? readSnippetMetadata() : readHostMetadata());
         for (auto it = metadata.begin(); it != metadata.end();) {
             if (!records.contains(it.key())) it = metadata.erase(it);
             else ++it;
         }
-        if (!validSnippetMetadata(metadata, records)) return false;
-        if (!metadata.isEmpty()) document.insert(QStringLiteral("snippetMetadata"), metadata);
+        if (kind == Kind::Snippets) {
+            if (!validSnippetMetadata(metadata, records)) return false;
+            if (!metadata.isEmpty()) document.insert(QStringLiteral("snippetMetadata"), metadata);
+        } else {
+            if (!validHostMetadata(metadata, records)) return false;
+            if (!metadata.isEmpty()) document.insert(QStringLiteral("hostMetadata"), metadata);
+            const QJsonObject groupSettings = groupSettingsOverride.value_or(readHostGroupSettings());
+            if (!validHostGroupSettings(groupSettings)) return false;
+            if (!groupSettings.isEmpty()) document.insert(QStringLiteral("hostGroupSettings"), groupSettings);
+        }
     }
     const auto bytes = QJsonDocument(document).toJson(QJsonDocument::Compact);
     if (bytes.size() > MaxBytes) {
@@ -903,10 +1380,31 @@ bool validDestination(const QString &destination)
         && !destination.contains(QStringLiteral(":::" ));
 }
 
+QString canonicalSshIdentityFilePath(const QString &path)
+{
+    return canonicalSshIdentityFile(path);
+}
+
+QString canonicalSshProxyHost(const QString &host)
+{
+    return validSshProxyHost(host) ? host : QString{};
+}
+
+bool sshProxyHelperAvailable()
+{
+#ifdef Q_OS_UNIX
+    return !QCoreApplication::applicationFilePath().isEmpty();
+#else
+    return false;
+#endif
+}
+
 QVariantList entries(Kind kind)
 {
     const auto records = load(kind);
-    const auto metadata = kind == Kind::Snippets ? readSnippetMetadata() : QJsonObject{};
+    const auto metadata = kind == Kind::Snippets ? readSnippetMetadata()
+        : kind == Kind::Hosts ? readHostMetadata() : QJsonObject{};
+    const auto groupSettings = kind == Kind::Hosts ? readHostGroupSettings() : QJsonObject{};
     QVariantList result;
     if (!records) {
         return result;
@@ -917,10 +1415,114 @@ QVariantList entries(Kind kind)
             const auto fields = metadata.value(it.key()).toObject();
             entry.insert(QStringLiteral("group"), fields.value(QStringLiteral("group")).toString());
             entry.insert(QStringLiteral("tags"), fields.value(QStringLiteral("tags")).toArray().toVariantList());
+        } else if (kind == Kind::Hosts) {
+            const auto fields = hostMetadataValue(metadata, it.key());
+            entry.insert(QStringLiteral("groupPath"), fields.value(QStringLiteral("groupPath")).toString());
+            entry.insert(QStringLiteral("tags"), fields.value(QStringLiteral("tags")).toArray().toVariantList());
+            entry.insert(QStringLiteral("userOverride"), fields.value(QStringLiteral("user")).toString());
+            entry.insert(QStringLiteral("portOverride"), fields.value(QStringLiteral("port")).toInt());
+            entry.insert(QStringLiteral("jumpHostOverride"), fields.value(QStringLiteral("jumpHost")).toString());
+            entry.insert(QStringLiteral("identityFileOverride"), fields.value(QStringLiteral("identityFile")).toString());
+            entry.insert(QStringLiteral("useDefaultIdentity"), fields.value(QStringLiteral("useDefaultIdentity")).toBool());
+            entry.insert(QStringLiteral("proxyTypeOverride"), fields.value(QStringLiteral("proxyType")).toString());
+            entry.insert(QStringLiteral("proxyHostOverride"), fields.value(QStringLiteral("proxyHost")).toString());
+            entry.insert(QStringLiteral("proxyPortOverride"), fields.value(QStringLiteral("proxyPort")).toInt());
+            entry.insert(QStringLiteral("useDefaultProxy"), fields.value(QStringLiteral("useDefaultProxy")).toBool());
+            const auto environmentRules = environmentRulesText(fields.value(QStringLiteral("environment")).toObject(),
+                fields.value(QStringLiteral("unsetEnvironment")).toArray());
+            entry.insert(QStringLiteral("environmentOverride"), environmentRules);
+            const auto effective = resolvedSshSettings(fields.value(QStringLiteral("groupPath")).toString(), groupSettings,
+                fields.value(QStringLiteral("user")).toString(), fields.value(QStringLiteral("port")).toInt(),
+                fields.value(QStringLiteral("jumpHost")).toString(), it.value().toString(), environmentRules,
+                fields.value(QStringLiteral("identityFile")).toString(), fields.value(QStringLiteral("useDefaultIdentity")).toBool(),
+                fields.value(QStringLiteral("proxyType")).toString(), fields.value(QStringLiteral("proxyHost")).toString(),
+                fields.value(QStringLiteral("proxyPort")).toInt(), fields.value(QStringLiteral("useDefaultProxy")).toBool());
+            entry.insert(QStringLiteral("connectionUser"), effective.value(QStringLiteral("user")));
+            entry.insert(QStringLiteral("connectionUserSource"), effective.value(QStringLiteral("userSource")));
+            entry.insert(QStringLiteral("connectionPort"), effective.value(QStringLiteral("port")));
+            entry.insert(QStringLiteral("connectionPortSource"), effective.value(QStringLiteral("portSource")));
+            entry.insert(QStringLiteral("connectionJumpHost"), effective.value(QStringLiteral("jumpHost")));
+            entry.insert(QStringLiteral("connectionJumpHostSource"), effective.value(QStringLiteral("jumpHostSource")));
+            entry.insert(QStringLiteral("connectionIdentityFile"), effective.value(QStringLiteral("identityFile")));
+            entry.insert(QStringLiteral("connectionIdentityFileSource"), effective.value(QStringLiteral("identityFileSource")));
+            entry.insert(QStringLiteral("connectionProxyType"), effective.value(QStringLiteral("proxyType")));
+            entry.insert(QStringLiteral("connectionProxyHost"), effective.value(QStringLiteral("proxyHost")));
+            entry.insert(QStringLiteral("connectionProxyPort"), effective.value(QStringLiteral("proxyPort")));
+            entry.insert(QStringLiteral("connectionProxySource"), effective.value(QStringLiteral("proxySource")));
+            entry.insert(QStringLiteral("connectionEnvironment"), effective.value(QStringLiteral("environment")));
+            entry.insert(QStringLiteral("connectionEnvironmentSources"), effective.value(QStringLiteral("environmentSources")));
         }
         result.append(entry);
     }
     return result;
+}
+
+QVariantList filterSshHosts(const QString &groupPath, const QString &tagQuery)
+{
+    if (!validHostGroupPath(groupPath) || tagQuery.size() > 256) return {};
+    const auto query = tagQuery.toCaseFolded().split(QRegularExpression(QStringLiteral("[\\s,]+")), Qt::SkipEmptyParts);
+    QVariantList result;
+    for (const auto &candidate : entries(Kind::Hosts)) {
+        const auto entry = candidate.toMap();
+        const auto path = entry.value(QStringLiteral("groupPath")).toString();
+        if (!groupPath.isEmpty() && path != groupPath && !path.startsWith(groupPath + QLatin1Char('/'))) continue;
+        const auto tags = entry.value(QStringLiteral("tags")).toStringList();
+        const bool matches = std::ranges::all_of(query, [&tags](const QString &term) {
+            return std::ranges::any_of(tags, [&term](const QString &tag) { return tag.toCaseFolded().contains(term); });
+        });
+        if (matches) result.append(entry);
+    }
+    return result;
+}
+
+QStringList sshGroupPaths()
+{
+    QSet<QString> paths;
+    for (const auto &candidate : entries(Kind::Hosts)) {
+        const auto groupPath = candidate.toMap().value(QStringLiteral("groupPath")).toString();
+        for (const auto &path : hostGroupAncestors(groupPath)) paths.insert(path);
+    }
+    const auto settings = readHostGroupSettings();
+    for (auto it = settings.constBegin(); it != settings.constEnd(); ++it) {
+        for (const auto &path : hostGroupAncestors(it.key())) paths.insert(path);
+    }
+    QStringList result = paths.values();
+    std::ranges::sort(result, [](const QString &left, const QString &right) {
+        const int depthLeft = left.count(QLatin1Char('/'));
+        const int depthRight = right.count(QLatin1Char('/'));
+        return depthLeft == depthRight ? left.localeAwareCompare(right) < 0 : depthLeft < depthRight;
+    });
+    return result;
+}
+
+QVariantMap sshGroupSettings(const QString &groupPath)
+{
+    if (!validHostGroupPath(groupPath) || groupPath.isEmpty()) return {};
+    const auto fields = readHostGroupSettings().value(groupPath).toObject();
+    return {{QStringLiteral("groupPath"), groupPath}, {QStringLiteral("user"), fields.value(QStringLiteral("user")).toString()},
+        {QStringLiteral("port"), fields.value(QStringLiteral("port")).toInt()},
+        {QStringLiteral("jumpHost"), fields.value(QStringLiteral("jumpHost")).toString()},
+        {QStringLiteral("identityFile"), fields.value(QStringLiteral("identityFile")).toString()},
+        {QStringLiteral("useDefaultIdentity"), fields.value(QStringLiteral("useDefaultIdentity")).toBool()},
+        {QStringLiteral("proxyType"), fields.value(QStringLiteral("proxyType")).toString()},
+        {QStringLiteral("proxyHost"), fields.value(QStringLiteral("proxyHost")).toString()},
+        {QStringLiteral("proxyPort"), fields.value(QStringLiteral("proxyPort")).toInt()},
+        {QStringLiteral("useDefaultProxy"), fields.value(QStringLiteral("useDefaultProxy")).toBool()},
+        {QStringLiteral("environmentRules"), environmentRulesText(fields.value(QStringLiteral("environment")).toObject(),
+            fields.value(QStringLiteral("unsetEnvironment")).toArray())}};
+}
+
+QVariantMap resolveSshSettings(const QString &groupPath, const QString &userOverride, int portOverride,
+                               const QString &jumpHostOverride, const QString &destination, const QString &environmentRules,
+                               const QString &identityFileOverride, bool useDefaultIdentity,
+                               const QString &proxyType, const QString &proxyHost, int proxyPort, bool useDefaultProxy)
+{
+    if (!validHostGroupPath(groupPath) || !validSshUser(userOverride) || portOverride < 0 || portOverride > 65535
+        || !validJumpHost(jumpHostOverride) || !validDestination(destination) || !parseSshEnvironmentRules(environmentRules)
+        || !validIdentityFileReference(identityFileOverride) || (!identityFileOverride.isEmpty() && useDefaultIdentity)
+        || !validSshProxyProfile(proxyType, proxyHost, proxyPort) || (useDefaultProxy && !proxyType.isEmpty())) return {};
+    return resolvedSshSettings(groupPath, readHostGroupSettings(), userOverride, portOverride, jumpHostOverride, destination,
+        environmentRules, identityFileOverride, useDefaultIdentity, proxyType, proxyHost, proxyPort, useDefaultProxy);
 }
 
 bool save(Kind kind, const QString &name, const QString &value)
@@ -959,6 +1561,76 @@ bool saveSnippet(const QString &name, const QString &text, const QString &group,
     return write(Kind::Snippets, *records, metadata);
 }
 
+bool saveSshHost(const QString &name, const QString &destination, const QString &groupPath, const QStringList &tags,
+                 const QString &userOverride, int portOverride, const QString &jumpHostOverride, const QString &environmentRules,
+                 const QString &identityFileOverride, bool useDefaultIdentity, const QString &proxyType,
+                 const QString &proxyHost, int proxyPort, bool useDefaultProxy)
+{
+    if (!validName(name) || !validValue(Kind::Hosts, destination) || !validHostGroupPath(groupPath) || tags.size() > 12
+        || !validSshUser(userOverride) || portOverride < 0 || portOverride > 65535 || !validJumpHost(jumpHostOverride)
+        || (!identityFileOverride.isEmpty() && useDefaultIdentity) || !validSshProxyProfile(proxyType, proxyHost, proxyPort)
+        || (useDefaultProxy && !proxyType.isEmpty())) return false;
+    const auto canonicalIdentity = canonicalSshIdentityFile(identityFileOverride);
+    if (!identityFileOverride.isEmpty() && canonicalIdentity.isEmpty()) return false;
+    const auto parsedEnvironment = parseSshEnvironmentRules(environmentRules);
+    if (!parsedEnvironment) return false;
+    QSet<QString> seen;
+    QJsonArray tagArray;
+    for (const auto &tag : tags) {
+        if (!validSnippetLabel(tag, 32, false)) return false;
+        const auto normalized = tag.toCaseFolded();
+        if (seen.contains(normalized)) return false;
+        seen.insert(normalized);
+        tagArray.append(tag);
+    }
+    const auto lock = lockStore(Kind::Hosts);
+    if (!lock) return false;
+    auto records = load(Kind::Hosts);
+    if (!records) return false;
+    records->insert(name, destination);
+    auto metadata = readHostMetadata();
+    if (groupPath.isEmpty() && tags.isEmpty() && userOverride.isEmpty() && portOverride == 0 && jumpHostOverride.isEmpty()
+        && canonicalIdentity.isEmpty() && !useDefaultIdentity
+        && proxyType.isEmpty() && !useDefaultProxy
+        && parsedEnvironment->assignments.isEmpty() && parsedEnvironment->removals.isEmpty()) metadata.remove(name);
+    else metadata.insert(name, QJsonObject{{QStringLiteral("groupPath"), groupPath}, {QStringLiteral("tags"), tagArray},
+        {QStringLiteral("user"), userOverride}, {QStringLiteral("port"), portOverride}, {QStringLiteral("jumpHost"), jumpHostOverride},
+        {QStringLiteral("environment"), parsedEnvironment->assignments}, {QStringLiteral("unsetEnvironment"), parsedEnvironment->removals},
+        {QStringLiteral("identityFile"), canonicalIdentity}, {QStringLiteral("useDefaultIdentity"), useDefaultIdentity},
+        {QStringLiteral("proxyType"), proxyType}, {QStringLiteral("proxyHost"), proxyHost},
+        {QStringLiteral("proxyPort"), proxyPort}, {QStringLiteral("useDefaultProxy"), useDefaultProxy}});
+    return write(Kind::Hosts, *records, metadata);
+}
+
+bool saveSshGroupSettings(const QString &groupPath, const QString &user, int port, const QString &jumpHost,
+                          const QString &environmentRules, const QString &identityFile, bool useDefaultIdentity,
+                          const QString &proxyType, const QString &proxyHost, int proxyPort, bool useDefaultProxy)
+{
+    if (!validHostGroupPath(groupPath) || groupPath.isEmpty() || !validSshUser(user)
+        || port < 0 || port > 65535 || !validJumpHost(jumpHost) || (!identityFile.isEmpty() && useDefaultIdentity)
+        || !validSshProxyProfile(proxyType, proxyHost, proxyPort) || (useDefaultProxy && !proxyType.isEmpty())) return false;
+    const auto canonicalIdentity = canonicalSshIdentityFile(identityFile);
+    if (!identityFile.isEmpty() && canonicalIdentity.isEmpty()) return false;
+    const auto parsedEnvironment = parseSshEnvironmentRules(environmentRules);
+    if (!parsedEnvironment) return false;
+    const auto lock = lockStore(Kind::Hosts);
+    if (!lock) return false;
+    const auto records = load(Kind::Hosts);
+    if (!records) return false;
+    auto settings = readHostGroupSettings();
+    if (user.isEmpty() && port == 0 && jumpHost.isEmpty() && canonicalIdentity.isEmpty() && !useDefaultIdentity
+        && proxyType.isEmpty() && !useDefaultProxy
+        && parsedEnvironment->assignments.isEmpty()
+        && parsedEnvironment->removals.isEmpty()) settings.remove(groupPath);
+    else settings.insert(groupPath, QJsonObject{{QStringLiteral("user"), user}, {QStringLiteral("port"), port},
+        {QStringLiteral("jumpHost"), jumpHost}, {QStringLiteral("environment"), parsedEnvironment->assignments},
+        {QStringLiteral("unsetEnvironment"), parsedEnvironment->removals}, {QStringLiteral("identityFile"), canonicalIdentity},
+        {QStringLiteral("useDefaultIdentity"), useDefaultIdentity}, {QStringLiteral("proxyType"), proxyType},
+        {QStringLiteral("proxyHost"), proxyHost}, {QStringLiteral("proxyPort"), proxyPort},
+        {QStringLiteral("useDefaultProxy"), useDefaultProxy}});
+    return write(Kind::Hosts, *records, readHostMetadata(), settings);
+}
+
 bool saveNew(Kind kind, const QString &name, const QString &value)
 {
     if (!validName(name) || !validValue(kind, value)) return false;
@@ -993,9 +1665,11 @@ bool exportFile(Kind kind, const QUrl &url)
         || (QFileInfo::exists(name) && !QFileInfo(name).isFile())) return false;
     QJsonObject document{{QStringLiteral("format"), QStringLiteral("kwing-workflow")},
         {QStringLiteral("version"), 1}, {QStringLiteral("kind"), kindName(kind)}, {QStringLiteral("entries"), *records}};
-    if (kind == Kind::Snippets) {
-        const auto metadata = readSnippetMetadata();
-        if (!metadata.isEmpty()) document.insert(QStringLiteral("snippetMetadata"), metadata);
+    if (kind == Kind::Snippets || kind == Kind::Hosts) {
+        const auto metadata = kind == Kind::Snippets ? readSnippetMetadata() : readHostMetadata();
+        if (!metadata.isEmpty()) document.insert(kind == Kind::Snippets ? QStringLiteral("snippetMetadata")
+            : QStringLiteral("hostMetadata"), metadata);
+        if (kind == Kind::Hosts) document.insert(QStringLiteral("hostGroupSettings"), readHostGroupSettings());
     }
     const auto bytes = QJsonDocument(document).toJson(QJsonDocument::Compact);
     if (bytes.size() > MaxBytes) return false;
@@ -1012,9 +1686,19 @@ QByteArray portableEntry(Kind kind,const QString &name)
     QJsonObject document{{QStringLiteral("format"),QStringLiteral("kwing-workflow")},
         {QStringLiteral("version"),1},{QStringLiteral("kind"),kindName(kind)},
         {QStringLiteral("entries"),QJsonObject{{name,entries->value(name)}}}};
-    if (kind == Kind::Snippets) {
-        const auto metadata = readSnippetMetadata();
-        if (metadata.contains(name)) document.insert(QStringLiteral("snippetMetadata"), QJsonObject{{name, metadata.value(name)}});
+    if (kind == Kind::Snippets || kind == Kind::Hosts) {
+        const auto metadata = kind == Kind::Snippets ? readSnippetMetadata() : readHostMetadata();
+        if (metadata.contains(name)) document.insert(kind == Kind::Snippets ? QStringLiteral("snippetMetadata")
+            : QStringLiteral("hostMetadata"), QJsonObject{{name, metadata.value(name)}});
+        if (kind == Kind::Hosts) {
+            const QString groupPath = hostMetadataValue(metadata, name).value(QStringLiteral("groupPath")).toString();
+            const auto allSettings = readHostGroupSettings();
+            QJsonObject relevantSettings;
+            for (const auto &ancestor : hostGroupAncestors(groupPath)) {
+                if (allSettings.contains(ancestor)) relevantSettings.insert(ancestor, allSettings.value(ancestor));
+            }
+            document.insert(QStringLiteral("hostGroupSettings"), relevantSettings);
+        }
     }
     return QJsonDocument(document).toJson(QJsonDocument::Compact);
 }
@@ -1037,16 +1721,31 @@ QVariantMap reviewImportBytes(Kind kind,const QByteArray &bytes)
     if (!document || !local) {
         return {{QStringLiteral("valid"), false}, {QStringLiteral("error"), i18n("The file is invalid, the wrong workflow type, or the local store is unreadable.")}};
     }
-    const auto localMetadata = kind == Kind::Snippets ? readSnippetMetadata() : QJsonObject{};
+    const auto localMetadata = kind == Kind::Snippets ? readSnippetMetadata()
+        : kind == Kind::Hosts ? readHostMetadata() : QJsonObject{};
+    const auto localGroupSettings = kind == Kind::Hosts ? readHostGroupSettings() : QJsonObject{};
     QVariantList review;
     for (auto it = document->entries.constBegin(); it != document->entries.constEnd(); ++it) {
         const bool exists = local->contains(it.key());
-        const bool incomingHasMetadata = document->snippetMetadata.contains(it.key());
-        const bool sameMetadata = !incomingHasMetadata
-            || snippetMetadataValue(localMetadata, it.key()) == snippetMetadataValue(document->snippetMetadata, it.key());
+        const auto importedMetadata = kind == Kind::Snippets ? document->snippetMetadata : document->hostMetadata;
+        const bool metadataKind = kind == Kind::Snippets || kind == Kind::Hosts;
+        const bool incomingHasMetadata = metadataKind && importedMetadata.contains(it.key());
+        const auto localEntryMetadata = kind == Kind::Snippets ? snippetMetadataValue(localMetadata, it.key())
+            : hostMetadataValue(localMetadata, it.key());
+        const auto incomingEntryMetadata = kind == Kind::Snippets ? snippetMetadataValue(importedMetadata, it.key())
+            : hostMetadataValue(importedMetadata, it.key());
+        const QString localGroupPath = kind == Kind::Hosts ? localEntryMetadata.value(QStringLiteral("groupPath")).toString() : QString{};
+        const auto incomingHostMetadata = incomingHasMetadata ? incomingEntryMetadata : localEntryMetadata;
+        const QString incomingGroupPath = kind == Kind::Hosts
+            ? incomingHostMetadata.value(QStringLiteral("groupPath")).toString() : QString{};
+        const auto existingGroupSettings = kind == Kind::Hosts ? groupSettingsForPath(localGroupSettings, localGroupPath) : QJsonObject{};
+        const auto incomingGroupSettings = kind == Kind::Hosts
+            ? groupSettingsForPath(document->hostGroupSettings, incomingGroupPath) : QJsonObject{};
+        const bool sameMetadata = (!incomingHasMetadata || localEntryMetadata == incomingEntryMetadata)
+            && (!document->hostGroupSettingsPresent || existingGroupSettings == incomingGroupSettings);
         const bool same = exists && local->value(it.key()) == it.value() && sameMetadata;
-        const auto existingMetadata = snippetMetadataValue(localMetadata, it.key());
-        const auto incomingMetadata = snippetMetadataValue(document->snippetMetadata, it.key());
+        const auto existingMetadata = localEntryMetadata;
+        const auto incomingMetadata = incomingEntryMetadata;
         QVariantMap entry{{QStringLiteral("name"), it.key()}, {QStringLiteral("incoming"), it.value().toString()},
             {QStringLiteral("existing"), local->value(it.key()).toString()},
             {QStringLiteral("status"), same ? QStringLiteral("same") : exists ? QStringLiteral("conflict") : QStringLiteral("new")}};
@@ -1055,6 +1754,37 @@ QVariantMap reviewImportBytes(Kind kind,const QByteArray &bytes)
             entry.insert(QStringLiteral("incomingTags"), incomingMetadata.value(QStringLiteral("tags")).toArray().toVariantList());
             entry.insert(QStringLiteral("existingGroup"), existingMetadata.value(QStringLiteral("group")).toString());
             entry.insert(QStringLiteral("existingTags"), existingMetadata.value(QStringLiteral("tags")).toArray().toVariantList());
+        } else if (kind == Kind::Hosts) {
+            entry.insert(QStringLiteral("incomingGroupPath"), incomingHostMetadata.value(QStringLiteral("groupPath")).toString());
+            entry.insert(QStringLiteral("incomingTags"), incomingHostMetadata.value(QStringLiteral("tags")).toArray().toVariantList());
+            entry.insert(QStringLiteral("existingGroupPath"), existingMetadata.value(QStringLiteral("groupPath")).toString());
+            entry.insert(QStringLiteral("existingTags"), existingMetadata.value(QStringLiteral("tags")).toArray().toVariantList());
+            const auto incomingSettings = resolvedSshSettings(incomingGroupPath, document->hostGroupSettings,
+                incomingHostMetadata.value(QStringLiteral("user")).toString(), incomingHostMetadata.value(QStringLiteral("port")).toInt(),
+                incomingHostMetadata.value(QStringLiteral("jumpHost")).toString(), it.value().toString(),
+                environmentRulesText(incomingHostMetadata.value(QStringLiteral("environment")).toObject(),
+                    incomingHostMetadata.value(QStringLiteral("unsetEnvironment")).toArray()),
+                incomingHostMetadata.value(QStringLiteral("identityFile")).toString(),
+                incomingHostMetadata.value(QStringLiteral("useDefaultIdentity")).toBool(),
+                incomingHostMetadata.value(QStringLiteral("proxyType")).toString(),
+                incomingHostMetadata.value(QStringLiteral("proxyHost")).toString(),
+                incomingHostMetadata.value(QStringLiteral("proxyPort")).toInt(),
+                incomingHostMetadata.value(QStringLiteral("useDefaultProxy")).toBool());
+            const auto existingSettings = resolvedSshSettings(localGroupPath, localGroupSettings,
+                existingMetadata.value(QStringLiteral("user")).toString(), existingMetadata.value(QStringLiteral("port")).toInt(),
+                existingMetadata.value(QStringLiteral("jumpHost")).toString(), local->value(it.key()).toString(),
+                environmentRulesText(existingMetadata.value(QStringLiteral("environment")).toObject(),
+                    existingMetadata.value(QStringLiteral("unsetEnvironment")).toArray()),
+                existingMetadata.value(QStringLiteral("identityFile")).toString(),
+                existingMetadata.value(QStringLiteral("useDefaultIdentity")).toBool(),
+                existingMetadata.value(QStringLiteral("proxyType")).toString(),
+                existingMetadata.value(QStringLiteral("proxyHost")).toString(),
+                existingMetadata.value(QStringLiteral("proxyPort")).toInt(),
+                existingMetadata.value(QStringLiteral("useDefaultProxy")).toBool());
+            entry.insert(QStringLiteral("incomingConnectionSettings"), incomingSettings);
+            entry.insert(QStringLiteral("existingConnectionSettings"), existingSettings);
+            entry.insert(QStringLiteral("incomingGroupSettings"), incomingGroupSettings.toVariantMap());
+            entry.insert(QStringLiteral("existingGroupSettings"), existingGroupSettings.toVariantMap());
         }
         review.append(entry);
     }
@@ -1068,21 +1798,38 @@ bool importBytes(Kind kind,const QByteArray &bytes,const QString &revision,const
     if (!lock) return false;
     const auto document = decodePortable(kind, bytes);
     auto local = load(kind);
-    auto metadata = kind == Kind::Snippets ? readSnippetMetadata() : QJsonObject{};
+    auto metadata = kind == Kind::Snippets ? readSnippetMetadata()
+        : kind == Kind::Hosts ? readHostMetadata() : QJsonObject{};
+    auto groupSettings = kind == Kind::Hosts ? readHostGroupSettings() : QJsonObject{};
     if (!document || !local || importRevision(*document, kind, *local, metadata) != revision) return false;
     QSet<QString> seen;
     for (const auto &name : selected) {
         if (seen.contains(name) || !document->entries.contains(name)) return false;
         seen.insert(name);
         const auto incoming = document->entries.value(name);
-        const bool metadataConflict = kind == Kind::Snippets && document->snippetMetadata.contains(name)
-            && snippetMetadataValue(metadata, name) != snippetMetadataValue(document->snippetMetadata, name);
+        const auto importedMetadata = kind == Kind::Snippets ? document->snippetMetadata : document->hostMetadata;
+        const bool metadataKind = kind == Kind::Snippets || kind == Kind::Hosts;
+        const auto currentEntryMetadata = kind == Kind::Snippets ? snippetMetadataValue(metadata, name) : hostMetadataValue(metadata, name);
+        const auto importedEntryMetadata = kind == Kind::Snippets ? snippetMetadataValue(importedMetadata, name) : hostMetadataValue(importedMetadata, name);
+        const QString localGroupPath = kind == Kind::Hosts ? currentEntryMetadata.value(QStringLiteral("groupPath")).toString() : QString{};
+        const bool incomingHasMetadata = metadataKind && importedMetadata.contains(name);
+        const auto incomingHostMetadata = incomingHasMetadata ? importedEntryMetadata : currentEntryMetadata;
+        const QString incomingGroupPath = kind == Kind::Hosts
+            ? incomingHostMetadata.value(QStringLiteral("groupPath")).toString() : QString{};
+        const auto existingGroupSettings = kind == Kind::Hosts ? groupSettingsForPath(groupSettings, localGroupPath) : QJsonObject{};
+        const auto incomingGroupSettings = kind == Kind::Hosts
+            ? groupSettingsForPath(document->hostGroupSettings, incomingGroupPath) : QJsonObject{};
+        const bool metadataConflict = (metadataKind && incomingHasMetadata && currentEntryMetadata != importedEntryMetadata)
+            || (kind == Kind::Hosts && document->hostGroupSettingsPresent && existingGroupSettings != incomingGroupSettings);
         if (local->contains(name) && (local->value(name) != incoming || metadataConflict) && !replace) return false;
         local->insert(name, incoming);
-        if (kind == Kind::Snippets && document->snippetMetadata.contains(name))
-            metadata.insert(name, document->snippetMetadata.value(name));
+        if (metadataKind && importedMetadata.contains(name)) metadata.insert(name, importedMetadata.value(name));
+        if (kind == Kind::Hosts && document->hostGroupSettingsPresent)
+            mergeGroupSettingsForPath(groupSettings, document->hostGroupSettings, incomingGroupPath, true);
     }
-    return write(kind, *local, kind == Kind::Snippets ? std::optional<QJsonObject>{metadata} : std::nullopt);
+    return write(kind, *local, (kind == Kind::Snippets || kind == Kind::Hosts)
+        ? std::optional<QJsonObject>{metadata} : std::nullopt,
+        kind == Kind::Hosts ? std::optional<QJsonObject>{groupSettings} : std::nullopt);
 }
 
 QString remoteProgram(const QString &mode)
@@ -1099,12 +1846,140 @@ QString remoteProgram(const QString &mode)
     return {};
 }
 
-QStringList reconnectingSshCommand(const QString &destination)
+bool validSshProfile(const QString &destination, const QString &user, int port, const QString &jumpHost)
 {
-    if(!validDestination(destination))return {};
+    return validDestination(destination) && validSshUser(user) && port >= 0 && port <= 65535 && validJumpHost(jumpHost);
+}
+
+bool validSshEnvironmentRules(const QString &rules)
+{
+    return parseSshEnvironmentRules(rules).has_value();
+}
+
+bool validSshEnvironment(const QStringList &environment)
+{
+    if (environment.size() > 16) return false;
+    QSet<QString> names;
+    qsizetype totalValueBytes = 0;
+    for (const auto &assignment : environment) {
+        const auto equals = assignment.indexOf(QLatin1Char('='));
+        if (equals <= 0) return false;
+        const auto name = assignment.left(equals);
+        const auto value = assignment.mid(equals + 1);
+        if (!validEnvironmentName(name) || names.contains(name) || !validEnvironmentValue(value)) return false;
+        names.insert(name);
+        totalValueBytes += value.toUtf8().size();
+    }
+    return totalValueBytes <= 4096;
+}
+
+namespace {
+QString identityFileOption(const QString &identityFile)
+{
+    QString result = identityFile;
+    result.replace(QLatin1Char('%'), QStringLiteral("%%"));
+    return result;
+}
+
+QString setEnvironmentOption(const QStringList &environment)
+{
+    QStringList values;
+    for (const auto &assignment : environment) {
+        const auto equals = assignment.indexOf(QLatin1Char('='));
+        auto value = assignment.mid(equals + 1);
+        value.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+        value.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+        values.append(assignment.left(equals) + QStringLiteral("=\"") + value + QLatin1Char('"'));
+    }
+    return QStringLiteral("SetEnv=") + values.join(QLatin1Char(' '));
+}
+
+QString shellQuote(const QString &value)
+{
+    QString quoted = value;
+    quoted.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+    return QLatin1Char('\'') + quoted + QLatin1Char('\'');
+}
+
+QString escapedSshToken(const QString &token, int depth)
+{
+    QString result;
+    result.reserve((1 << depth) + token.size());
+    result.append(QString(1 << depth, QLatin1Char('%')));
+    result.append(token);
+    return result;
+}
+
+QString directProxyCommand(const QString &type, const QString &host, int port, int tokenDepth)
+{
+    const auto application = QCoreApplication::applicationFilePath();
+    if (application.isEmpty()) return {};
+    const auto targetHost = escapedSshToken(QStringLiteral("h"), tokenDepth);
+    const auto targetPort = escapedSshToken(QStringLiteral("p"), tokenDepth);
+    const QStringList args{application, QStringLiteral("--kwing-internal-ssh-proxy"), QStringLiteral("--type"), type,
+        QStringLiteral("--proxy-host"), host, QStringLiteral("--proxy-port"), QString::number(port),
+        QStringLiteral("--target-host"), targetHost, QStringLiteral("--target-port"), targetPort};
+    QStringList quoted;
+    quoted.reserve(args.size());
+    for (const auto &arg : args) quoted.append(shellQuote(arg));
+    return quoted.join(QLatin1Char(' '));
+}
+
+QString sshProxyCommand(const QString &type, const QString &host, int port, const QString &jumpHost)
+{
+    if (type.isEmpty()) return {};
+    if (!validSshProxyProfile(type, host, port) || !sshProxyHelperAvailable()) return {};
+    const auto hops = jumpHost.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (hops.size() > 8) return {};
+    QString command = directProxyCommand(type, host, port, hops.size());
+    if (command.isEmpty()) return {};
+    for (qsizetype i = 0; i < hops.size(); ++i) {
+        const int depth = int(hops.size() - i - 1);
+        const QString forwardedDestination = escapedSshToken(QStringLiteral("h"), depth)
+            + QLatin1Char(':') + escapedSshToken(QStringLiteral("p"), depth);
+        const QStringList args{QStringLiteral("ssh"), QStringLiteral("-o"), QStringLiteral("ProxyCommand=") + command,
+            QStringLiteral("-W"), forwardedDestination, hops.at(i)};
+        QStringList quoted;
+        quoted.reserve(args.size());
+        for (const auto &arg : args) quoted.append(shellQuote(arg));
+        command = quoted.join(QLatin1Char(' '));
+    }
+    return command;
+}
+}
+
+QStringList sshProfileArguments(const QString &destination, const QString &user, int port, const QString &jumpHost,
+                                const QStringList &environment, const QString &identityFile, const QString &proxyType,
+                                const QString &proxyHost, int proxyPort)
+{
+    const auto canonicalIdentity = canonicalSshIdentityFile(identityFile);
+    if (!validSshProfile(destination, user, port, jumpHost) || !validSshEnvironment(environment)
+        || (!identityFile.isEmpty() && canonicalIdentity.isEmpty()) || !validSshProxyProfile(proxyType, proxyHost, proxyPort)) return {};
+    QStringList arguments;
+    // An explicit user in the destination wins over inherited profile defaults.
+    if (!user.isEmpty() && !destination.contains(QLatin1Char('@'))) arguments.append({QStringLiteral("-l"), user});
+    if (port > 0) arguments.append({QStringLiteral("-p"), QString::number(port)});
+    if (!proxyType.isEmpty()) {
+        const auto proxy = sshProxyCommand(proxyType, proxyHost, proxyPort, jumpHost);
+        if (proxy.isEmpty()) return {};
+        arguments.append({QStringLiteral("-o"), QStringLiteral("ProxyCommand=") + proxy});
+    } else if (!jumpHost.isEmpty()) arguments.append({QStringLiteral("-J"), jumpHost});
+    if (!canonicalIdentity.isEmpty()) arguments.append({QStringLiteral("-i"), identityFileOption(canonicalIdentity),
+        QStringLiteral("-o"), QStringLiteral("IdentitiesOnly=yes")});
+    if (!environment.isEmpty()) arguments.append({QStringLiteral("-o"), setEnvironmentOption(environment)});
+    return arguments;
+}
+
+QStringList reconnectingSshCommand(const QString &destination, const QString &user, int port, const QString &jumpHost,
+                                   const QStringList &environment, const QString &identityFile, const QString &proxyType,
+                                   const QString &proxyHost, int proxyPort)
+{
+    if (!validSshProfile(destination, user, port, jumpHost) || !validSshEnvironment(environment)
+        || (!identityFile.isEmpty() && canonicalSshIdentityFile(identityFile).isEmpty())
+        || !validSshProxyProfile(proxyType, proxyHost, proxyPort)) return {};
     // A fresh interactive shell only. Never replay remote commands, inherited
     // forwarding, authentication prompts, agent forwarding or local shell hooks.
-    return {QStringLiteral("ssh"),QStringLiteral("-tt"),
+    QStringList command{QStringLiteral("ssh"),QStringLiteral("-tt"),
         QStringLiteral("-o"),QStringLiteral("BatchMode=yes"),
         QStringLiteral("-o"),QStringLiteral("StrictHostKeyChecking=yes"),
         QStringLiteral("-o"),QStringLiteral("RemoteCommand=none"),
@@ -1116,8 +1991,13 @@ QStringList reconnectingSshCommand(const QString &destination)
         QStringLiteral("-o"),QStringLiteral("ControlPath=none"),
         QStringLiteral("-o"),QStringLiteral("ServerAliveInterval=15"),
         QStringLiteral("-o"),QStringLiteral("ServerAliveCountMax=3"),
-        QStringLiteral("-o"),QStringLiteral("ConnectTimeout=15"),
-        destination};
+        QStringLiteral("-o"),QStringLiteral("ConnectTimeout=15")};
+    const auto profileArguments = sshProfileArguments(destination, user, port, jumpHost, environment, identityFile,
+        proxyType, proxyHost, proxyPort);
+    if (!proxyType.isEmpty() && profileArguments.isEmpty()) return {};
+    command.append(profileArguments);
+    command.append(destination);
+    return command;
 }
 namespace {
 bool remoteDirectory(const QString &directory){
@@ -1261,12 +2141,18 @@ QStringList containerProjectCommand(const QString &runtime,const QString &contex
     }else return {};
     return args+QStringList{QStringLiteral("exec"),QStringLiteral("-it"),QStringLiteral("--workdir"),directory,QStringLiteral("--"),container,QStringLiteral("/bin/sh"),QStringLiteral("-l")};
 }
-QStringList remoteCommand(const QString &mode, const QString &destination, int localPort, const QString &targetHost, int targetPort)
+QStringList remoteCommand(const QString &mode, const QString &destination, int localPort, const QString &targetHost,
+                          int targetPort, const QString &user, int sshPort, const QString &jumpHost,
+                          const QStringList &environment, const QString &identityFile, const QString &proxyType,
+                          const QString &proxyHost, int proxyPort)
 {
     const auto program = remoteProgram(mode);
-    if (program.isEmpty() || !validDestination(destination)) {
+    const auto canonicalIdentity = canonicalSshIdentityFile(identityFile);
+    if (program.isEmpty() || !validSshProfile(destination, user, sshPort, jumpHost) || !validSshEnvironment(environment)
+        || !validSshProxyProfile(proxyType, proxyHost, proxyPort)) {
         return {};
     }
+    if (!identityFile.isEmpty() && canonicalIdentity.isEmpty()) return {};
     QStringList command{program};
     const auto portValid = [](int value) { return value >= 1 && value <= 65535; };
     if (mode == QLatin1String("forward") || mode == QLatin1String("socks")) {
@@ -1284,6 +2170,36 @@ QStringList remoteCommand(const QString &mode, const QString &destination, int l
         } else {
             command.append({QStringLiteral("-D"), listen});
         }
+    }
+    if (mode == QLatin1String("mosh")) {
+        QStringList sshCommand{QStringLiteral("ssh")};
+        const auto profileArguments = sshProfileArguments(destination, user, sshPort, jumpHost, environment,
+            canonicalIdentity, proxyType, proxyHost, proxyPort);
+        if (!proxyType.isEmpty() && profileArguments.isEmpty()) return {};
+        sshCommand.append(profileArguments);
+        if (sshCommand.size() > 1) {
+            QStringList rendered;
+            for (const auto &argument : sshCommand) rendered.append(shellQuote(argument));
+            command.append(QStringLiteral("--ssh=") + rendered.join(QLatin1Char(' ')));
+        }
+    } else if (mode == QLatin1String("sftp")) {
+        if (!user.isEmpty() && !destination.contains(QLatin1Char('@'))) command.append({QStringLiteral("-o"), QStringLiteral("User=") + user});
+        if (sshPort > 0) command.append({QStringLiteral("-P"), QString::number(sshPort)});
+        if (!proxyType.isEmpty()) {
+            const auto proxy = sshProxyCommand(proxyType, proxyHost, proxyPort, jumpHost);
+            if (proxy.isEmpty()) return {};
+            command.append({QStringLiteral("-o"), QStringLiteral("ProxyCommand=") + proxy});
+        } else if (!jumpHost.isEmpty()) command.append({QStringLiteral("-o"), QStringLiteral("ProxyJump=") + jumpHost});
+        if (!canonicalIdentity.isEmpty()) command.append({QStringLiteral("-i"), identityFileOption(canonicalIdentity),
+            QStringLiteral("-o"), QStringLiteral("IdentitiesOnly=yes")});
+        if (!environment.isEmpty()) command.append({QStringLiteral("-o"), setEnvironmentOption(environment)});
+    } else {
+        // Saved profile values are explicit OpenSSH runtime options. Remaining
+        // settings and host identity verification stay with the installed client.
+        const auto profileArguments = sshProfileArguments(destination, user, sshPort, jumpHost,
+            mode == QLatin1String("ssh") ? environment : QStringList{}, canonicalIdentity, proxyType, proxyHost, proxyPort);
+        if (!proxyType.isEmpty() && profileArguments.isEmpty()) return {};
+        command.append(profileArguments);
     }
     // sftp requires brackets around an IPv6 literal because a colon denotes
     // its remote path separator. The user and host are still one operand.
@@ -1312,6 +2228,29 @@ QStringList muxCommand(const QString &name, bool create)
                   : QStringList{QStringLiteral("tmux"), QStringLiteral("attach-session"), QStringLiteral("-t"), QStringLiteral("=") + name};
 }
 
+QStringList muxSessionNames()
+{
+    const auto binary = QStandardPaths::findExecutable(QStringLiteral("tmux"));
+    if (binary.isEmpty()) return {};
+    QProcess process;
+    process.setStandardInputFile(QProcess::nullDevice());
+    process.setStandardErrorFile(QProcess::nullDevice());
+    process.start(binary, {QStringLiteral("list-sessions"), QStringLiteral("-F"),
+                           QStringLiteral("#{session_name}|#{session_windows}|#{session_attached}")}, QIODevice::ReadOnly);
+    if (!process.waitForStarted(250) || !process.waitForFinished(500)) {
+        if (process.state() != QProcess::NotRunning) {
+            process.kill();
+            process.waitForFinished(250);
+        }
+        return {};
+    }
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) return {};
+    QStringList result;
+    for (const auto &session : parseMuxSessions(process.readAllStandardOutput()))
+        result.append(session.toMap().value(QStringLiteral("name")).toString());
+    return result;
+}
+
 bool muxSessionExists(const QString &name)
 {
     return muxSessionsExist({name});
@@ -1325,29 +2264,9 @@ bool muxSessionsExist(const QStringList &names)
         if (muxCommand(name, false).isEmpty()) return false;
         required.insert(name);
     }
-    const auto binary = QStandardPaths::findExecutable(QStringLiteral("tmux"));
-    if (binary.isEmpty()) return false;
-    QProcess process;
-    process.setStandardInputFile(QProcess::nullDevice());
-    process.setStandardErrorFile(QProcess::nullDevice());
-    process.start(binary, {QStringLiteral("list-sessions"), QStringLiteral("-F"),
-                           QStringLiteral("#{session_name}|#{session_windows}|#{session_attached}")}, QIODevice::ReadOnly);
-    if (!process.waitForStarted(250)) {
-        if (process.state() != QProcess::NotRunning) {
-            process.kill();
-            process.waitForFinished(250);
-        }
-        return false;
-    }
-    if (!process.waitForFinished(500)) {
-        process.kill();
-        process.waitForFinished(250);
-        return false;
-    }
-    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) return false;
-    const auto sessions = parseMuxSessions(process.readAllStandardOutput());
+    const auto sessionNames = muxSessionNames();
     QSet<QString> found;
-    for (const auto &session : sessions) found.insert(session.toMap().value(QStringLiteral("name")).toString());
+    for (const auto &session : sessionNames) found.insert(session);
     return std::all_of(required.cbegin(), required.cend(), [&found](const QString &name) { return found.contains(name); });
 }
 
@@ -1383,16 +2302,10 @@ bool zellijSessionExists(const QString &name)
     return zellijSessionsExist({name});
 }
 
-bool zellijSessionsExist(const QStringList &names)
+QStringList zellijSessionNames()
 {
-    if (names.isEmpty()) return true;
-    QSet<QString> required;
-    for (const auto &name : names) {
-        if (zellijCommand(name).isEmpty()) return false;
-        required.insert(name);
-    }
     const auto binary = QStandardPaths::findExecutable(QStringLiteral("zellij"));
-    if (binary.isEmpty()) return false;
+    if (binary.isEmpty()) return {};
     QProcess process;
     process.setStandardInputFile(QProcess::nullDevice());
     process.setStandardErrorFile(QProcess::nullDevice());
@@ -1402,14 +2315,26 @@ bool zellijSessionsExist(const QStringList &names)
             process.kill();
             process.waitForFinished(250);
         }
-        return false;
+        return {};
     }
-    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) return false;
-    const auto bytes = process.readAllStandardOutput();
-    if (bytes.size() > 65536) return false;
-    const auto sessions = parseZellijSessions(bytes);
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) return {};
+    QStringList result;
+    for (const auto &session : parseZellijSessions(process.readAllStandardOutput()))
+        result.append(session.toMap().value(QStringLiteral("name")).toString());
+    return result;
+}
+
+bool zellijSessionsExist(const QStringList &names)
+{
+    if (names.isEmpty()) return true;
+    QSet<QString> required;
+    for (const auto &name : names) {
+        if (zellijCommand(name).isEmpty()) return false;
+        required.insert(name);
+    }
+    const auto sessionNames = zellijSessionNames();
     QSet<QString> found;
-    for (const auto &session : sessions) found.insert(session.toMap().value(QStringLiteral("name")).toString());
+    for (const auto &session : sessionNames) found.insert(session);
     return std::all_of(required.cbegin(), required.cend(), [&found](const QString &name) {
         return found.contains(name);
     });
@@ -2063,6 +2988,14 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
         return !sample.contains(QLatin1Char('{'))&&!sample.contains(QLatin1Char('}'))
             &&validName(sample);
     }
+    if(action==QStringLiteral("fold-to-named-mark")){
+        if(valueTemplate.isEmpty()||!variableName.isEmpty())return false;
+        auto sample=valueTemplate;
+        static const QRegularExpression captureToken(QStringLiteral(R"(\{[0-9]\})"));
+        sample.replace(captureToken,QStringLiteral("capture"));
+        return !sample.contains(QLatin1Char('{'))&&!sample.contains(QLatin1Char('}'))
+            &&validName(sample);
+    }
     if(action==QStringLiteral("ring-bell"))return valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("request-attention"))return valueTemplate.isEmpty()&&variableName.isEmpty();
     if(action==QStringLiteral("buffer-input"))return variableName.isEmpty()
@@ -2097,10 +3030,12 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
             QStringLiteral("command-output-capture"),QStringLiteral("show-scrollbar"),QStringLiteral("auto-hide-scrollbar"),
             QStringLiteral("visual-bell"),QStringLiteral("cursor-blink"),QStringLiteral("bold-font"),
             QStringLiteral("bold-bright-colors"),QStringLiteral("sixel-scrolls-right"),QStringLiteral("confirm-multiline-paste"),
+            QStringLiteral("confirm-control-code-paste"),QStringLiteral("confirm-large-paste"),
             QStringLiteral("copy-on-select"),QStringLiteral("require-ctrl-for-links"),QStringLiteral("program-marks"),
             QStringLiteral("command-failure-watch"),
             QStringLiteral("command-completion-watch"),QStringLiteral("monitor-activity"),QStringLiteral("monitor-silence"),
             QStringLiteral("read-only"),QStringLiteral("prevent-idle-sleep"),QStringLiteral("allow-bracketed-paste"),
+            QStringLiteral("allow-terminal-clipboard-writes"),
             QStringLiteral("allow-alternate-scroll"),QStringLiteral("allow-application-title"),
             QStringLiteral("allow-mouse-reporting"),QStringLiteral("allow-mouse-wheel-reporting"),
             QStringLiteral("restrict-mouse-reporting-to-alternate-screen"),
@@ -2223,6 +3158,7 @@ bool saveComposedWatchRecipe(const QString &name,const QStringList &phrases,cons
 {
     if(!validWatchConditions(phrases,mode)||action==QStringLiteral("capture-output")
        ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")||action==QStringLiteral("change-style")
+       ||action==QStringLiteral("fold-to-named-mark")
        ||action==QStringLiteral("report-directory")||action==QStringLiteral("report-user-host")
        ||action==QStringLiteral("report-prompt")
        ||action==QStringLiteral("open-credential-vault")
@@ -2270,6 +3206,7 @@ bool saveEventWatchRecipe(const QString &name,const QString &eventType,const QSt
 {
     if(!validWatchEvent(eventType,eventFilter)||!validWatchAction(action,valueTemplate,variableName)
        ||action==QStringLiteral("highlight-text")||action==QStringLiteral("highlight-line")
+       ||action==QStringLiteral("fold-to-named-mark")
        ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")||action==QStringLiteral("change-style")
        ||action==QStringLiteral("report-directory")||action==QStringLiteral("report-user-host")
        ||action==QStringLiteral("report-prompt")

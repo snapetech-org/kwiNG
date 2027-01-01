@@ -84,6 +84,24 @@ private Q_SLOTS:
         }
     }
 
+    // Profile policy gates OSC 52 and Kitty clipboard writes, then restores them live.
+    void writesCanBeDisabledAndRestored()
+    {
+        Kwi::Session session;
+        auto *clipboard = QGuiApplication::clipboard();
+        const QString original = clipboard->text();
+        session.setClipboardWritesEnabled(false);
+        session.feed("\x1b]52;c;ZGVuaWVk\x07");
+        session.feed("\x1b]5522;type=write:id=denied\x1b\\"
+                     "\x1b]5522;type=wdata:mime=dGV4dC9wbGFpbg==;ZGVuaWVk\x1b\\"
+                     "\x1b]5522;type=wdata\x1b\\");
+        QCOMPARE(clipboard->text(), original);
+
+        session.setClipboardWritesEnabled(true);
+        session.feed("\x1b]52;c;YWxsb3dlZA==\x07");
+        QCOMPARE(clipboard->text(), QStringLiteral("allowed"));
+    }
+
     // OSC 52 and Kitty clipboard read requests return no clipboard contents.
     void readsRemainDisabled()
     {
@@ -99,6 +117,85 @@ private Q_SLOTS:
         if (QGuiApplication::clipboard()->supportsSelection()) {
             QCOMPARE(QGuiApplication::clipboard()->text(QClipboard::Selection), QStringLiteral("selection-original"));
         }
+    }
+
+    // The read callback returns the requested OSC 52 representation without exposing other formats.
+    void osc52ReadsUseTheRegisteredHandler()
+    {
+        Kwi::Session session;
+        GhosttyQt::ClipboardReadRequest received;
+        session.setClipboardReadHandler([&received](const GhosttyQt::ClipboardReadRequest &request) {
+            received = request;
+            GhosttyQt::ClipboardReadReply reply;
+            reply.result = GhosttyQt::ClipboardReadReply::Result::Success;
+            reply.contents.insert(QStringLiteral("text/plain"), QByteArray("approved clipboard"));
+            return reply;
+        });
+        QSignalSpy replies{session.terminal(), &GhosttyQt::Terminal::writeRequested};
+
+        session.feed("\x1b]52;c;?\x07");
+
+        QCOMPARE(replies.size(), 1);
+        QCOMPARE(received.location, QClipboard::Clipboard);
+        QCOMPARE(received.mimeTypes, QStringList{QStringLiteral("text/plain")});
+        QVERIFY(!received.listAvailable);
+        QVERIFY(replies.constFirst().constFirst().toByteArray().contains(QByteArray("approved clipboard").toBase64()));
+    }
+
+    // Kitty clipboard reads preserve MIME bytes and return the requested representation.
+    void kittyClipboardReadsReturnMimeData()
+    {
+        Kwi::Session session;
+        GhosttyQt::ClipboardReadRequest received;
+        session.setClipboardReadHandler([&received](const GhosttyQt::ClipboardReadRequest &request) {
+            received = request;
+            GhosttyQt::ClipboardReadReply reply;
+            reply.result = GhosttyQt::ClipboardReadReply::Result::Success;
+            reply.contents.insert(QStringLiteral("text/plain"), QByteArray("kitty clipboard data"));
+            reply.remember = request.canRemember;
+            return reply;
+        });
+        QSignalSpy replies{session.terminal(), &GhosttyQt::Terminal::writeRequested};
+
+        session.feed("\x1b]5522;type=read:id=approved:name=cmVhZGVy:pw=c2Vzc2lvbg==;dGV4dC9wbGFpbg==\x1b\\");
+
+        QByteArray output;
+        for (const auto &reply : replies) output += reply.constFirst().toByteArray();
+        QCOMPARE(received.mimeTypes, QStringList{QStringLiteral("text/plain")});
+        QCOMPARE(received.name, QStringLiteral("reader"));
+        QVERIFY(received.canRemember);
+        QVERIFY(output.contains("type=read:status=OK"));
+        QVERIFY(output.contains("type=read:status=DATA"));
+        QVERIFY(output.contains(QByteArray("kitty clipboard data").toBase64()));
+        QVERIFY(output.contains("type=read:status=DONE"));
+        QVERIFY(output.contains("id=approved"));
+
+        session.feed("\x1b]5522;type=read:id=remembered:name=cmVhZGVy:pw=c2Vzc2lvbg==;dGV4dC9wbGFpbg==\x1b\\");
+        QVERIFY(received.granted);
+    }
+
+    // Kitty can list available clipboard formats without a data request.
+    void kittyClipboardFormatListingIsSupported()
+    {
+        Kwi::Session session;
+        GhosttyQt::ClipboardReadRequest received;
+        session.setClipboardReadHandler([&received](const GhosttyQt::ClipboardReadRequest &request) {
+            received = request;
+            GhosttyQt::ClipboardReadReply reply;
+            reply.result = GhosttyQt::ClipboardReadReply::Result::Success;
+            reply.available = {QStringLiteral("text/plain"), QStringLiteral("image/png")};
+            return reply;
+        });
+        QSignalSpy replies{session.terminal(), &GhosttyQt::Terminal::writeRequested};
+
+        session.feed("\x1b]5522;type=read:id=formats;Lg==\x1b\\");
+
+        QVERIFY(received.listAvailable);
+        QVERIFY(received.mimeTypes.isEmpty());
+        QByteArray output;
+        for (const auto &reply : replies) output += reply.constFirst().toByteArray();
+        QVERIFY(output.contains(QByteArray("text/plain").toBase64()));
+        QVERIFY(output.contains(QByteArray("image/png").toBase64()));
     }
 
     // Kitty clipboard writes publish their MIME formats together and acknowledge completion.

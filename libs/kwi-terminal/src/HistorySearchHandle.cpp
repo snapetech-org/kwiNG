@@ -54,7 +54,10 @@ public:
         if (scan != Status::Running) return scan;
         QElapsedTimer timer;
         timer.start();
-        for (int n = 0; row < rows && n < 64 && (n == 0 || timer.elapsed() < 4); ++n, ++row) {
+        // Bound each UI-thread slice by elapsed time. A second, fixed row cap
+        // made sparse long histories spend most of their time waiting for the
+        // next timer even when row extraction was cheap.
+        for (int n = 0; row < rows && (n == 0 || timer.elapsed() < 4); ++n, ++row) {
             const auto physical = terminal->historyGridRow(row);
             if (!physical) return scan = Status::Error;
             if (!skipping && line.size() + physical->text.size() <= 65536) {

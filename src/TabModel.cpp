@@ -1969,14 +1969,71 @@ QVariantList TabModel::sshHosts() const
     return WorkflowStore::entries(WorkflowStore::Kind::Hosts);
 }
 
+QVariantList TabModel::filterSshHosts(const QString &groupPath, const QString &tagQuery) const
+{
+    return WorkflowStore::filterSshHosts(groupPath, tagQuery);
+}
+
+QStringList TabModel::sshGroupPaths() const
+{
+    return WorkflowStore::sshGroupPaths();
+}
+
+QVariantMap TabModel::sshGroupSettings(const QString &groupPath) const
+{
+    return WorkflowStore::sshGroupSettings(groupPath);
+}
+
+QVariantMap TabModel::resolveSshSettings(const QString &groupPath, const QString &userOverride, int portOverride,
+                                         const QString &jumpHostOverride, const QString &destination,
+                                         const QString &environmentRules, const QString &identityFileOverride,
+                                         bool useDefaultIdentity, const QString &proxyType, const QString &proxyHost,
+                                         int proxyPort, bool useDefaultProxy) const
+{
+    return WorkflowStore::resolveSshSettings(groupPath, userOverride, portOverride, jumpHostOverride, destination,
+        environmentRules, identityFileOverride, useDefaultIdentity, proxyType, proxyHost, proxyPort, useDefaultProxy);
+}
+
+bool TabModel::validSshEnvironmentRules(const QString &rules) const
+{
+    return WorkflowStore::validSshEnvironmentRules(rules);
+}
+
+QString TabModel::canonicalSshIdentityFilePath(const QString &path) const
+{
+    return WorkflowStore::canonicalSshIdentityFilePath(path);
+}
+
+QString TabModel::canonicalSshProxyHost(const QString &host) const
+{
+    return WorkflowStore::canonicalSshProxyHost(host);
+}
+
+bool TabModel::sshProxyHelperAvailable() const
+{
+    return WorkflowStore::sshProxyHelperAvailable();
+}
+
 QStringList TabModel::sshAliases() const
 {
     return WorkflowStore::sshAliases();
 }
 
-bool TabModel::saveSshHost(const QString &name, const QString &destination)
+bool TabModel::saveSshHost(const QString &name, const QString &destination, const QString &groupPath, const QStringList &tags,
+                           const QString &userOverride, int portOverride, const QString &jumpHostOverride,
+                           const QString &environmentRules, const QString &identityFileOverride, bool useDefaultIdentity,
+                           const QString &proxyType, const QString &proxyHost, int proxyPort, bool useDefaultProxy)
 {
-    return WorkflowStore::save(WorkflowStore::Kind::Hosts, name, destination);
+    return WorkflowStore::saveSshHost(name, destination, groupPath, tags, userOverride, portOverride, jumpHostOverride,
+        environmentRules, identityFileOverride, useDefaultIdentity, proxyType, proxyHost, proxyPort, useDefaultProxy);
+}
+
+bool TabModel::saveSshGroupSettings(const QString &groupPath, const QString &user, int port, const QString &jumpHost,
+                                    const QString &environmentRules, const QString &identityFile, bool useDefaultIdentity,
+                                    const QString &proxyType, const QString &proxyHost, int proxyPort, bool useDefaultProxy)
+{
+    return WorkflowStore::saveSshGroupSettings(groupPath, user, port, jumpHost, environmentRules, identityFile,
+        useDefaultIdentity, proxyType, proxyHost, proxyPort, useDefaultProxy);
 }
 
 bool TabModel::removeSshHost(const QString &name)
@@ -2061,6 +2118,20 @@ bool TabModel::connectSshWithReconnect(const QString &destination)
     return launchTab({.command=args,.directory=QDir::homePath(),.container=QString{}},
         TerminalPresets::builtinPresetName(),true,i18nc("@title","SSH: %1",destination),true);
 }
+bool TabModel::connectSshWithReconnectProfile(const QString &destination, const QString &user, int port,
+                                              const QString &jumpHost, const QStringList &environment,
+                                              const QString &identityFile, const QString &proxyType,
+                                              const QString &proxyHost, int proxyPort)
+{
+    auto args = WorkflowStore::reconnectingSshCommand(destination, user, port, jumpHost, environment, identityFile,
+        proxyType, proxyHost, proxyPort);
+    if (args.isEmpty()) return false;
+    const auto executable = QStandardPaths::findExecutable(args.first());
+    if (executable.isEmpty()) return false;
+    args[0] = executable;
+    return launchTab({.command = args, .directory = QDir::homePath(), .container = QString{}},
+        TerminalPresets::builtinPresetName(), true, i18nc("@title", "SSH: %1", destination), true);
+}
 bool TabModel::remoteProviderAvailable(const QString &mode) const
 {
     const auto program = WorkflowStore::remoteProgram(mode);
@@ -2072,6 +2143,18 @@ bool TabModel::connectRemote(const QString &mode, const QString &destination, in
     return launchProvider(WorkflowStore::remoteCommand(mode, destination, localPort, targetHost, targetPort),
                           mode == QLatin1String("forward") ? i18nc("@title", "SSH local tunnel")
                           : mode == QLatin1String("socks") ? i18nc("@title", "SSH SOCKS proxy") : QString{});
+}
+
+bool TabModel::connectRemoteWithSshProfile(const QString &mode, const QString &destination, int localPort,
+                                           const QString &targetHost, int targetPort, const QString &user,
+                                           int sshPort, const QString &jumpHost, const QStringList &environment,
+                                           const QString &identityFile, const QString &proxyType,
+                                           const QString &proxyHost, int proxyPort)
+{
+    return launchProvider(WorkflowStore::remoteCommand(mode, destination, localPort, targetHost, targetPort,
+        user, sshPort, jumpHost, environment, identityFile, proxyType, proxyHost, proxyPort),
+        mode == QLatin1String("forward") ? i18nc("@title", "SSH local tunnel")
+        : mode == QLatin1String("socks") ? i18nc("@title", "SSH SOCKS proxy") : QString{});
 }
 
 bool TabModel::consoleProviderAvailable(const QString &mode) const

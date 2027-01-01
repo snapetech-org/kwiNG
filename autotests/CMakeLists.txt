@@ -42,7 +42,7 @@ endforeach()
 set_tests_properties(sessionmodeltest PROPERTIES TIMEOUT 180)
 target_link_libraries(sessionmodeltest PRIVATE KF6::CoreAddons Qt6::DBus Qt6::Network)
 add_test(NAME workflowfeatures COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:sessionmodeltest>
-    paneLookupUsesStableIdentity tabOrganizationAndSafeReopen tabContextActions managedTunnelLifecycle remoteFileUrlAndQueuePolicy commandTimelineSemantics remoteSystemSnapshotPolicy sshAgentPolicy credentialVaultPolicy teamRelayPolicy continuousProfileSync savedAccountPolicy projectIntegrationPolicy tmuxControlPolicy sandboxExtensionPolicy sessionSharingPolicy workflowStoreAndDraftPolicy workspaceReviewAndRestore
+    paneLookupUsesStableIdentity tabOrganizationAndSafeReopen tabContextActions managedTunnelLifecycle remoteFileUrlAndQueuePolicy commandTimelineSemantics remoteSystemSnapshotPolicy sshAgentPolicy credentialVaultPolicy teamRelayPolicy continuousProfileSync savedAccountPolicy projectIntegrationPolicy tmuxControlPolicy sandboxExtensionPolicy sessionSharingPolicy workflowStoreAndDraftPolicy workspaceReviewAndRestore sshProxyHttpHandshake sshProxySocksHandshake
     crossPaneSearchAndOneShotWatch groupInputPreflight groupInputSubmit groupCommandHistory savedInputRecipientSets inputRecipientSetPortableFiles inputRecipientTargetScopes recordingPrivacyAndReplay marksAndExitWatch localFileReviewAndConflict outputRulePrivacyAndCooldown workflowImportReview workgroupLifecycle workgroupToolbarItemsPersistPerSession workgroupDiffWaitsForChanges workgroupGitNavigatorAndFileCommand workgroupAutomaticReviewStartsOnIdle workgroupClippingsShareAndAutoSendOnce workgroupCodeReviewPromptIsShellQuoted runbookExecutionRecovery runbookGraphRollback runbookParametersAndParallel localSystemSnapshot sixelPreferenceAppliesToExistingSessions)
 set_tests_properties(workflowfeatures PROPERTIES TIMEOUT 180 LABELS "integration;workflow" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 add_test(NAME remote-workflows-live COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:sessionmodeltest> liveRemoteWorkflows)
@@ -75,7 +75,7 @@ if(BUILD_APP)
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     endforeach()
 
-    kwi_add_test_program(windowmanagertest kwi-ui Qt6::Widgets KirigamiApp KF6::I18nQml KF6::GuiAddons KF6::Notifications)
+    kwi_add_test_program(windowmanagertest kwi-ui Qt6::DBus Qt6::Widgets KirigamiApp KF6::I18nQml KF6::GuiAddons KF6::Notifications)
     if(KWI_GHOSTTY_PROGRAM_STATUS_AVAILABLE)
         target_compile_definitions(windowmanagertest PRIVATE KWI_TEST_PROGRAM_STATUS)
     endif()
@@ -89,13 +89,13 @@ if(BUILD_APP)
     add_test(NAME windowmanager-fullWorkspaceHistorySearch COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> fullWorkspaceHistorySearch)
     add_test(NAME windowmanager-workflowDialogs COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
-        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> workflowDialogs)
+        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> workflowDialogs quickTerminalShortcutPortal)
     add_test(NAME windowmanager-workspaceSetRoundTrip COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> workspaceSetRoundTrip)
     add_test(NAME windowmanager-workspaceSetLiveSwitch COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> workspaceSetLiveSwitch)
     add_test(NAME windowmanager-workspaceSetCrashRecovery COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
-        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> workspaceSetCrashRecovery)
+        --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> workspaceSetCrashRecovery workspaceSetStaleMultiplexerReview)
     add_test(NAME windowmanager-compactTabGeometry COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}
         --config-file=${private_bus_config} -- $<TARGET_FILE:windowmanagertest> compactTabGeometry defaultFontSize searchPreferences tabBarWheel tabContextMenu tabColorDialogLoadsOnDemand bellIndicators bellBurst crossWindowPanePicker reviewPasteAndResizeTabs protectUnsavedWork)
     add_test(NAME windowmanager-tabIcons COMMAND ${DBUS_RUN_SESSION_EXECUTABLE}

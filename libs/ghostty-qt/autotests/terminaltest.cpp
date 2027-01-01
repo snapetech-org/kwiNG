@@ -896,6 +896,23 @@ private Q_SLOTS:
         QVERIFY(terminal.feed(raster));QVERIFY(terminal.snapshot(frame));QCOMPARE(frame.images.size(),1);
     }
 
+    void legacySixelHlsMatchesXtermPercentRounding()
+    {
+        Terminal terminal{4,2};
+        QVERIFY(terminal.resize(4,2,{1,1}));
+        QVERIFY(terminal.feed("\x1b[?80h"));
+        QVERIFY(terminal.feed("\x1bP0;1;0q#1;1;30;50;100~\x1b\\"));
+        QVERIFY(terminal.feed("\x1bP0;1;0q#1;1;330;50;100~\x1b\\"));
+        QVERIFY(terminal.feed("\x1bP0;1;0q#1;1;120;50;0~\x1b\\"));
+
+        Frame frame;
+        QVERIFY(terminal.snapshot(frame));
+        QCOMPARE(frame.images.size(),3);
+        QCOMPARE(frame.images.at(0).image.pixelColor(0,0),QColor(127,0,255));
+        QCOMPARE(frame.images.at(1).image.pixelColor(0,0),QColor(0,127,255));
+        QCOMPARE(frame.images.at(2).image.pixelColor(0,0),QColor(127,127,127));
+    }
+
     void legacySixelFixedScreenCropsInsteadOfScaling()
     {
         Terminal terminal{2,2};

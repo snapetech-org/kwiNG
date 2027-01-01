@@ -143,7 +143,11 @@ bool ReplayBuffer::scrollFromBottom(quint64 rows)
     GhosttyQt::Frame frame;
     if (!m_terminal->snapshot(frame)) return false;
     const quint64 bottom=frame.scrollTotal>quint64(frame.rows.size())?frame.scrollTotal-quint64(frame.rows.size()):0;
-    m_terminal->scrollTo(bottom>rows?bottom-rows:0);
+    // A tmux copy-mode offset beyond output observed by this replay is not a
+    // request for its oldest row. Clamping can make repeated text appear to
+    // match while attaching graphics from the wrong historical viewport.
+    if(rows>bottom)return false;
+    m_terminal->scrollTo(bottom-rows);
     return true;
 }
 void ReplayBuffer::scrollBottom() { m_terminal->scrollBottom(); }

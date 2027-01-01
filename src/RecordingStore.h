@@ -45,14 +45,19 @@ struct Event {
 struct Recording {
     QSize initialGrid;
     bool wallClock{};
+    bool bookmarked{};
     QString group;
+    QString host;
     int segment{};
+    QString note;
+    QString metadataRevision;
     QVector<Event> events;
     qint64 duration{};
 };
 
 [[nodiscard]] QVariantList entries();
 [[nodiscard]] bool remove(const QString &id);
+[[nodiscard]] bool updateMetadata(const QString &id, const QString &note, bool bookmarked, const QString &expectedRevision);
 [[nodiscard]] bool read(const QString &id, Recording &recording);
 
 class Writer final
@@ -60,7 +65,7 @@ class Writer final
 public:
     Writer();
     ~Writer();
-    [[nodiscard]] bool start(QSize grid, bool wallClock = false, int segments = 1);
+    [[nodiscard]] bool start(QSize grid, bool wallClock = false, int segments = 1, const QString &host = {});
     [[nodiscard]] bool append(const QByteArray &bytes);
     [[nodiscard]] bool appendAt(qint64 time, const QByteArray &bytes);
     [[nodiscard]] bool resize(QSize grid);
@@ -80,7 +85,7 @@ private:
     bool startSegment(QSize grid);
     std::unique_ptr<QSaveFile> m_file;
     QElapsedTimer m_clock;
-    QString m_id,m_group;
+    QString m_id,m_group,m_host;
     QSize m_grid;
     int m_segment{},m_segments{1},m_savedSegments{};
     qint64 m_written{};
@@ -125,7 +130,10 @@ public:
     [[nodiscard]] QVariantList markers() const;
     [[nodiscard]] bool markersTruncated() const;
     Q_INVOKABLE QVariantList entries() const;
+    Q_INVOKABLE QVariantList filterEntries(const QVariantList &entries, const QString &query,
+                                           const QString &timestampedLabel, const QString &visualLabel) const;
     Q_INVOKABLE bool remove(const QString &id);
+    Q_INVOKABLE bool updateMetadata(const QString &id, const QString &note, bool bookmarked, const QString &expectedRevision);
     Q_INVOKABLE bool exportLiveLog(const QString &id, const QUrl &destination, bool confirmed);
     Q_INVOKABLE bool exportLogSegments(const QStringList &ids,const QUrl &destination,bool confirmed);
     Q_INVOKABLE bool exportPortableRecording(const QString &id, const QUrl &destination, bool confirmed, int version = 3);

@@ -20,6 +20,7 @@ Controls.Dialog {
     property string searchText: ""
     property string selectedId: ""
     property bool schemeApplied: false
+    signal browseOnlineRequested()
     readonly property var filteredSchemes: {
         const query = root.searchText.trim().toLocaleLowerCase();
         const recent = root.appSettings.recentColorSchemes;
@@ -117,14 +118,26 @@ Controls.Dialog {
         ColumnLayout {
             spacing: Kirigami.Units.largeSpacing
 
-            Controls.TextField {
-                id: searchField
-
-                objectName: "colorSchemeSearchField"
+            RowLayout {
                 Layout.fillWidth: true
-                placeholderText: KI18n.i18nc("@label:textbox", "Search color schemes")
-                Accessible.name: placeholderText
-                onTextChanged: root.searchText = text
+
+                Controls.TextField {
+                    id: searchField
+
+                    objectName: "colorSchemeSearchField"
+                    Layout.fillWidth: true
+                    placeholderText: KI18n.i18nc("@label:textbox", "Search color schemes")
+                    Accessible.name: placeholderText
+                    onTextChanged: root.searchText = text
+                }
+
+                Controls.Button {
+                    objectName: "browseOnlineColorSchemesButton"
+                    text: KI18n.i18nc("@action:button", "Browse Online…")
+                    icon.name: "download"
+                    Accessible.description: KI18n.i18nc("@info:accessibility", "Search the online theme catalog and review one color scheme before importing it.")
+                    onClicked: root.browseOnlineRequested()
+                }
             }
 
             ListView {

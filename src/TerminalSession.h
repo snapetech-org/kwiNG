@@ -14,6 +14,7 @@
 #include <QString>
 #include <QTimer>
 #include <QVariantMap>
+#include <QVector>
 #include <ProcessLaunch.h>
 #include <QUuid>
 #include <QtQmlIntegration/qqmlintegration.h>
@@ -47,6 +48,10 @@ class TerminalSession final : public Session
     Q_PROPERTY(QString presetFontFamily READ presetFontFamily NOTIFY currentPresetChanged)
     Q_PROPERTY(qreal presetFontPointSize READ presetFontPointSize NOTIFY currentPresetChanged)
     Q_PROPERTY(qreal presetBackgroundOpacity READ presetBackgroundOpacity NOTIFY currentPresetChanged)
+    Q_PROPERTY(QString presetCursorStyle READ presetCursorStyle NOTIFY currentPresetChanged)
+    Q_PROPERTY(int presetCursorBlinking READ presetCursorBlinking NOTIFY currentPresetChanged)
+    Q_PROPERTY(int presetScrollbackLines READ presetScrollbackLines NOTIFY currentPresetChanged)
+    Q_PROPERTY(QVariantMap presetProfileSettings READ presetProfileSettings NOTIFY currentPresetChanged)
     Q_PROPERTY(bool backgroundTransparencySuppressed READ backgroundTransparencySuppressed NOTIFY backgroundTransparencySuppressedChanged)
     Q_PROPERTY(QString customTitle READ customTitle WRITE setCustomTitle NOTIFY titleChanged)
     Q_PROPERTY(QString outputWatchTitle READ outputWatchTitle NOTIFY titleChanged)
@@ -94,10 +99,14 @@ public:
     [[nodiscard]] bool outputWatchCoprocessRunning() const { return m_outputWatchCoprocess != nullptr; }
     [[nodiscard]] bool outputWatchesInInteractiveApps() const { return m_outputWatchesInInteractiveApps; }
     [[nodiscard]] QVariantMap outputWatchProfileSettings() const;
+    [[nodiscard]] QVariantMap presetProfileSettings() const;
     [[nodiscard]] bool outputWatchIdleInhibitActive() const { return m_outputWatchIdleInhibitActive; }
     [[nodiscard]] bool bracketedPasteEnabled() const override;
     [[nodiscard]] bool alternateScrollEnabled() const override;
+    [[nodiscard]] bool alternateScrollHorizontalEnabled() const override;
+    [[nodiscard]] bool selectionAutoscrollEnabled() const override;
     [[nodiscard]] bool applicationTitleChangesEnabled() const override;
+    [[nodiscard]] bool applicationTitleReportingEnabled() const override;
     [[nodiscard]] bool mouseReportingEnabled() const override;
     [[nodiscard]] bool mouseClickReportingEnabled() const override;
     [[nodiscard]] bool mouseWheelReportingEnabled() const override;
@@ -198,6 +207,9 @@ public:
     [[nodiscard]] QString presetFontFamily() const;
     [[nodiscard]] qreal presetFontPointSize() const;
     [[nodiscard]] qreal presetBackgroundOpacity() const;
+    [[nodiscard]] QString presetCursorStyle() const;
+    [[nodiscard]] int presetCursorBlinking() const;
+    [[nodiscard]] int presetScrollbackLines() const;
     [[nodiscard]] bool backgroundTransparencySuppressed() const;
     Q_INVOKABLE void toggleBackgroundTransparency();
     [[nodiscard]] QString presetPath() const;
@@ -272,6 +284,13 @@ Q_SIGNALS:
     void outputWatchAttentionRequested();
 
 private:
+    [[nodiscard]] bool clipboardPasteEventsAllowed(QClipboard::Mode location) const override;
+    [[nodiscard]] bool effectiveSixelScrollsRight() const;
+    [[nodiscard]] bool effectiveTerminalClipboardWritesEnabled() const;
+    void updateTerminalClipboardWritePolicy();
+    [[nodiscard]] GhosttyQt::ClipboardReadReply readTerminalClipboard(const GhosttyQt::ClipboardReadRequest &request);
+    [[nodiscard]] int effectiveTerminalClipboardReadPolicy(QClipboard::Mode location) const;
+    [[nodiscard]] bool requiresOutputRowCheckpoints() const override;
     void refreshPreset();
     void updatePreset(TerminalPreset preset);
     void updateTitleFormat();
@@ -301,8 +320,9 @@ private:
     void forwardOutputWatchCoprocessOutput();
     void updateOutputWatchIdleInhibition();
     void releaseOutputWatchIdleInhibition(bool notify = true);
-    bool addOutputWatchMark(const QString &name, const QString &note, bool stopScrolling);
-    bool createNamedMark(const QString &name, const QString &note, bool activeCursor);
+    bool addOutputWatchMark(const QString &name, const QString &note, bool stopScrolling, std::optional<int> historyRow = {});
+    bool foldOutputToNamedMark(const QString &nameTemplate, const QStringList &captures, int lineIndex);
+    bool createNamedMark(const QString &name, const QString &note, bool activeCursor, std::optional<int> historyRow = {});
     void clearOutputWatchEffects();
     void restartSsh();
     void updateReconnectCountdown();
@@ -362,6 +382,8 @@ private:
     bool m_recordingPaused{false};
     QString m_recordingStatus;
     QVariantList m_marks;
+    struct OutputRowCheckpoint { int row{-1}; bool exact{}; };
+    QVector<OutputRowCheckpoint> m_outputRowCheckpoints;
     bool m_programMarksEnabled{};
     QHash<QString, bool> m_outputWatchNotificationOverrides;
     QHash<QString, bool> m_outputWatchProfileOverrides;

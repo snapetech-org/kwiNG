@@ -24,7 +24,7 @@ add_library(kwi-core STATIC
     DirectoryPage.h LocalFiles.cpp LocalFiles.h
     LocalSystem.cpp LocalSystem.h
     ConsoleProbe.cpp ConsoleProbe.h
-    ManagedTunnels.cpp ManagedTunnels.h
+    ManagedTunnels.cpp ManagedTunnels.h SshProxyHelper.cpp SshProxyHelper.h
     RemoteFiles.cpp RemoteFiles.h ResumableSftp.cpp ResumableSftp.h
     CommandTimeline.cpp CommandTimeline.h
     RemoteSystem.cpp RemoteSystem.h
@@ -94,6 +94,7 @@ set(kwi_qml_files
     declarative/components/WebShortcutMenu.qml
     declarative/settings/AppearanceSettings.qml
     declarative/settings/BehaviorSettings.qml
+    declarative/settings/ColorSchemeCatalog.qml
     declarative/settings/ColorSchemeBrowser.qml
     declarative/settings/ColorSchemeEditor.qml
     declarative/settings/PresetsSettings.qml
@@ -103,6 +104,7 @@ set(kwi_qml_files
 
 set(kwi_ui_sources
     ui/LinkActions.cpp ui/LinkActions.h
+    ui/QuickTerminalShortcutPortal.cpp ui/QuickTerminalShortcutPortal.h
     ui/TabIcons.cpp ui/TabIcons.h
     ui/TextFormatting.cpp ui/TextFormatting.h
     settings/WindowColorSchemes.cpp settings/WindowColorSchemes.h

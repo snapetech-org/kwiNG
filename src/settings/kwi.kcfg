@@ -38,6 +38,11 @@
             <min>0.0</min>
             <max>1.0</max>
         </entry>
+        <entry name="inactivePaneDim" key="InactivePaneDim" type="Int">
+            <default>15</default>
+            <min>0</min>
+            <max>50</max>
+        </entry>
         <entry name="backgroundBlur" key="BackgroundBlur" type="Bool">
             <default>false</default>
         </entry>

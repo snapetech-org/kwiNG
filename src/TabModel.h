@@ -164,6 +164,19 @@ public:
     Q_INVOKABLE QVariantMap reviewPortableWorkflow(const QString &kind, const QUrl &file) const;
     Q_INVOKABLE bool importPortableWorkflow(const QString &kind, const QUrl &file, const QString &revision, const QStringList &selected, bool replace);
     [[nodiscard]] Q_INVOKABLE QVariantList sshHosts() const;
+    [[nodiscard]] Q_INVOKABLE QVariantList filterSshHosts(const QString &groupPath, const QString &tagQuery) const;
+    [[nodiscard]] Q_INVOKABLE QStringList sshGroupPaths() const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap sshGroupSettings(const QString &groupPath) const;
+    [[nodiscard]] Q_INVOKABLE QVariantMap resolveSshSettings(const QString &groupPath, const QString &userOverride,
+                                                              int portOverride, const QString &jumpHostOverride,
+                                                              const QString &destination, const QString &environmentRules = {},
+                                                              const QString &identityFileOverride = {}, bool useDefaultIdentity = false,
+                                                              const QString &proxyType = {}, const QString &proxyHost = {},
+                                                              int proxyPort = 0, bool useDefaultProxy = false) const;
+    [[nodiscard]] Q_INVOKABLE bool validSshEnvironmentRules(const QString &rules) const;
+    [[nodiscard]] Q_INVOKABLE QString canonicalSshIdentityFilePath(const QString &path) const;
+    [[nodiscard]] Q_INVOKABLE QString canonicalSshProxyHost(const QString &host) const;
+    [[nodiscard]] Q_INVOKABLE bool sshProxyHelperAvailable() const;
     [[nodiscard]] QByteArray teamDocument(const QString &kind,const QString &name,bool command,bool directory,bool container,bool appearance) const;
     [[nodiscard]] QVariantMap teamReview(const QString &kind,const QString &name,const QByteArray &bytes) const;
     bool applySyncedPreset(const QString &name,const QByteArray &expected,const QByteArray &incoming);
@@ -172,13 +185,31 @@ public:
     [[nodiscard]] Q_INVOKABLE QStringList syncableProfiles() const;
     [[nodiscard]] Q_INVOKABLE QStringList teamNames(const QString &kind) const;
     [[nodiscard]] Q_INVOKABLE QStringList sshAliases() const;
-    Q_INVOKABLE bool saveSshHost(const QString &name, const QString &destination);
+    Q_INVOKABLE bool saveSshHost(const QString &name, const QString &destination, const QString &groupPath = {},
+                                  const QStringList &tags = {}, const QString &userOverride = {}, int portOverride = 0,
+                                  const QString &jumpHostOverride = {}, const QString &environmentRules = {},
+                                  const QString &identityFileOverride = {}, bool useDefaultIdentity = false,
+                                  const QString &proxyType = {}, const QString &proxyHost = {}, int proxyPort = 0,
+                                  bool useDefaultProxy = false);
+    Q_INVOKABLE bool saveSshGroupSettings(const QString &groupPath, const QString &user, int port, const QString &jumpHost,
+                                          const QString &environmentRules = {}, const QString &identityFile = {},
+                                          bool useDefaultIdentity = false, const QString &proxyType = {},
+                                          const QString &proxyHost = {}, int proxyPort = 0, bool useDefaultProxy = false);
     Q_INVOKABLE bool removeSshHost(const QString &name);
     Q_INVOKABLE bool connectSsh(const QString &destination);
     Q_INVOKABLE bool connectSshWithReconnect(const QString &destination);
     Q_INVOKABLE bool openAgentAction(const QString &mode, const QUrl &file, int lifetime, bool confirmEach, bool confirmed);
     [[nodiscard]] Q_INVOKABLE bool remoteProviderAvailable(const QString &mode) const;
     Q_INVOKABLE bool connectRemote(const QString &mode, const QString &destination, int localPort, const QString &targetHost, int targetPort);
+    Q_INVOKABLE bool connectSshWithReconnectProfile(const QString &destination, const QString &user, int port,
+                                                     const QString &jumpHost, const QStringList &environment = {},
+                                                     const QString &identityFile = {}, const QString &proxyType = {},
+                                                     const QString &proxyHost = {}, int proxyPort = 0);
+    Q_INVOKABLE bool connectRemoteWithSshProfile(const QString &mode, const QString &destination, int localPort,
+                                                  const QString &targetHost, int targetPort, const QString &user,
+                                                  int sshPort, const QString &jumpHost, const QStringList &environment = {},
+                                                  const QString &identityFile = {}, const QString &proxyType = {},
+                                                  const QString &proxyHost = {}, int proxyPort = 0);
     [[nodiscard]] Q_INVOKABLE bool consoleProviderAvailable(const QString &mode) const;
     [[nodiscard]] Q_INVOKABLE QStringList serialDevices() const;
     [[nodiscard]] Q_INVOKABLE QString serialProvider() const;

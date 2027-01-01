@@ -16,6 +16,7 @@
 #include <QTemporaryFile>
 #include <QUuid>
 #include <QtConcurrentRun>
+#include <cmath>
 #ifdef KWI_HAVE_ENVELOPE
 #include "SecureEnvelope.h"
 #include <openssl/crypto.h>
@@ -50,7 +51,7 @@ bool validGraph(const QMap<QString,ProfileSync::Node> &graph){
 bool documentShape(const QJsonObject &obj,const QString &name){
     const int version=obj.value(QStringLiteral("version")).toInt();
     if(obj.value(QStringLiteral("format")).toString()!=QLatin1String("kwiNG-launch-preset")
-        ||(version<1||version>4)||obj.value(QStringLiteral("name")).toString()!=name
+        ||(version<1||version>14)||obj.value(QStringLiteral("name")).toString()!=name
         ||!obj.value(QStringLiteral("launch")).isObject())return false;
     if((version==1&&obj.size()!=4)||(version>=2&&(obj.size()!=5||!obj.value(QStringLiteral("appearance")).isObject())))return false;
     const auto launch=obj.value(QStringLiteral("launch")).toObject();
@@ -63,7 +64,160 @@ bool documentShape(const QJsonObject &obj,const QString &name){
     const bool v3Appearance=version==3&&appearance.size()==4&&appearance.value(QStringLiteral("backgroundOpacity")).isDouble();
     const bool v4Appearance=version==4&&appearance.size()==6&&appearance.value(QStringLiteral("backgroundOpacity")).isDouble()
         &&appearance.value(QStringLiteral("lightColorScheme")).isString()&&appearance.value(QStringLiteral("darkColorScheme")).isString();
-    return (oldAppearance||v3Appearance||v4Appearance)&&appearance.value(QStringLiteral("colorScheme")).isString()
+    const auto cursorStyle=appearance.value(QStringLiteral("cursorStyle"));
+    const auto cursorBlinking=appearance.value(QStringLiteral("cursorBlinking"));
+    const double cursorBlinkingNumber=cursorBlinking.toDouble();
+    const bool v5Appearance=version==5&&appearance.size()==8&&appearance.value(QStringLiteral("backgroundOpacity")).isDouble()
+        &&appearance.value(QStringLiteral("lightColorScheme")).isString()&&appearance.value(QStringLiteral("darkColorScheme")).isString()
+        &&cursorStyle.isString()&&cursorBlinking.isDouble()&&std::isfinite(cursorBlinkingNumber)
+        &&cursorBlinkingNumber>=-1&&cursorBlinkingNumber<=1&&std::floor(cursorBlinkingNumber)==cursorBlinkingNumber
+        &&(cursorStyle.toString().isEmpty()||cursorStyle.toString()==QLatin1String("block")
+            ||cursorStyle.toString()==QLatin1String("beam")||cursorStyle.toString()==QLatin1String("underline"))
+        &&cursorBlinking.toInt()>=-1&&cursorBlinking.toInt()<=1;
+    const auto scrollbackLines=appearance.value(QStringLiteral("scrollbackLines"));
+    const double scrollbackLinesNumber=scrollbackLines.toDouble();
+    const bool v6Appearance=version==6&&appearance.size()==9&&appearance.value(QStringLiteral("backgroundOpacity")).isDouble()
+        &&appearance.value(QStringLiteral("lightColorScheme")).isString()&&appearance.value(QStringLiteral("darkColorScheme")).isString()
+        &&cursorStyle.isString()&&cursorBlinking.isDouble()&&std::isfinite(cursorBlinkingNumber)
+        &&cursorBlinkingNumber>=-1&&cursorBlinkingNumber<=1&&std::floor(cursorBlinkingNumber)==cursorBlinkingNumber
+        &&(cursorStyle.toString().isEmpty()||cursorStyle.toString()==QLatin1String("block")
+            ||cursorStyle.toString()==QLatin1String("beam")||cursorStyle.toString()==QLatin1String("underline"))
+        &&cursorBlinking.toInt()>=-1&&cursorBlinking.toInt()<=1&&scrollbackLines.isDouble()
+        &&std::isfinite(scrollbackLinesNumber)&&scrollbackLinesNumber>=-2&&scrollbackLinesNumber<=100000
+        &&std::floor(scrollbackLinesNumber)==scrollbackLinesNumber;
+    const auto applicationTitleChanges=appearance.value(QStringLiteral("applicationTitleChanges"));
+    const double applicationTitleChangesNumber=applicationTitleChanges.toDouble();
+    const bool v7Appearance=version==7&&appearance.size()==10&&appearance.value(QStringLiteral("backgroundOpacity")).isDouble()
+        &&appearance.value(QStringLiteral("lightColorScheme")).isString()&&appearance.value(QStringLiteral("darkColorScheme")).isString()
+        &&cursorStyle.isString()&&cursorBlinking.isDouble()&&std::isfinite(cursorBlinkingNumber)
+        &&cursorBlinkingNumber>=-1&&cursorBlinkingNumber<=1&&std::floor(cursorBlinkingNumber)==cursorBlinkingNumber
+        &&(cursorStyle.toString().isEmpty()||cursorStyle.toString()==QLatin1String("block")
+            ||cursorStyle.toString()==QLatin1String("beam")||cursorStyle.toString()==QLatin1String("underline"))
+        &&cursorBlinking.toInt()>=-1&&cursorBlinking.toInt()<=1&&scrollbackLines.isDouble()
+        &&std::isfinite(scrollbackLinesNumber)&&scrollbackLinesNumber>=-2&&scrollbackLinesNumber<=100000
+        &&std::floor(scrollbackLinesNumber)==scrollbackLinesNumber&&applicationTitleChanges.isDouble()
+        &&std::isfinite(applicationTitleChangesNumber)&&applicationTitleChangesNumber>=-1&&applicationTitleChangesNumber<=1
+        &&std::floor(applicationTitleChangesNumber)==applicationTitleChangesNumber;
+    const auto titleReporting=appearance.value(QStringLiteral("titleReporting"));
+    const double titleReportingNumber=titleReporting.toDouble();
+    const bool v8Appearance=version==8&&appearance.size()==11&&appearance.value(QStringLiteral("backgroundOpacity")).isDouble()
+        &&appearance.value(QStringLiteral("lightColorScheme")).isString()&&appearance.value(QStringLiteral("darkColorScheme")).isString()
+        &&cursorStyle.isString()&&cursorBlinking.isDouble()&&std::isfinite(cursorBlinkingNumber)
+        &&cursorBlinkingNumber>=-1&&cursorBlinkingNumber<=1&&std::floor(cursorBlinkingNumber)==cursorBlinkingNumber
+        &&(cursorStyle.toString().isEmpty()||cursorStyle.toString()==QLatin1String("block")
+            ||cursorStyle.toString()==QLatin1String("beam")||cursorStyle.toString()==QLatin1String("underline"))
+        &&cursorBlinking.toInt()>=-1&&cursorBlinking.toInt()<=1&&scrollbackLines.isDouble()
+        &&std::isfinite(scrollbackLinesNumber)&&scrollbackLinesNumber>=-2&&scrollbackLinesNumber<=100000
+        &&std::floor(scrollbackLinesNumber)==scrollbackLinesNumber&&applicationTitleChanges.isDouble()
+        &&std::isfinite(applicationTitleChangesNumber)&&applicationTitleChangesNumber>=-1&&applicationTitleChangesNumber<=1
+        &&std::floor(applicationTitleChangesNumber)==applicationTitleChangesNumber&&titleReporting.isDouble()
+        &&std::isfinite(titleReportingNumber)&&titleReportingNumber>=-1&&titleReportingNumber<=1
+        &&std::floor(titleReportingNumber)==titleReportingNumber;
+    const auto validPolicy=[&appearance](const QString &key) {
+        const auto value=appearance.value(key);const double number=value.toDouble();
+        return value.isDouble()&&std::isfinite(number)&&number>=-1&&number<=1&&std::floor(number)==number;
+    };
+    const bool v9Appearance=version==9&&appearance.size()==15&&appearance.value(QStringLiteral("backgroundOpacity")).isDouble()
+        &&appearance.value(QStringLiteral("lightColorScheme")).isString()&&appearance.value(QStringLiteral("darkColorScheme")).isString()
+        &&cursorStyle.isString()&&cursorBlinking.isDouble()&&std::isfinite(cursorBlinkingNumber)
+        &&cursorBlinkingNumber>=-1&&cursorBlinkingNumber<=1&&std::floor(cursorBlinkingNumber)==cursorBlinkingNumber
+        &&(cursorStyle.toString().isEmpty()||cursorStyle.toString()==QLatin1String("block")
+            ||cursorStyle.toString()==QLatin1String("beam")||cursorStyle.toString()==QLatin1String("underline"))
+        &&cursorBlinking.toInt()>=-1&&cursorBlinking.toInt()<=1&&scrollbackLines.isDouble()
+        &&std::isfinite(scrollbackLinesNumber)&&scrollbackLinesNumber>=-2&&scrollbackLinesNumber<=100000
+        &&std::floor(scrollbackLinesNumber)==scrollbackLinesNumber&&applicationTitleChanges.isDouble()
+        &&std::isfinite(applicationTitleChangesNumber)&&applicationTitleChangesNumber>=-1&&applicationTitleChangesNumber<=1
+        &&std::floor(applicationTitleChangesNumber)==applicationTitleChangesNumber&&titleReporting.isDouble()
+        &&std::isfinite(titleReportingNumber)&&titleReportingNumber>=-1&&titleReportingNumber<=1
+        &&std::floor(titleReportingNumber)==titleReportingNumber&&validPolicy(QStringLiteral("mouseReporting"))
+        &&validPolicy(QStringLiteral("mouseWheelReporting"))&&validPolicy(QStringLiteral("mouseClickReporting"))
+        &&validPolicy(QStringLiteral("mouseAlternateScreenOnly"));
+    const bool v10Appearance=version==10&&appearance.size()==19&&appearance.value(QStringLiteral("backgroundOpacity")).isDouble()
+        &&appearance.value(QStringLiteral("lightColorScheme")).isString()&&appearance.value(QStringLiteral("darkColorScheme")).isString()
+        &&cursorStyle.isString()&&cursorBlinking.isDouble()&&std::isfinite(cursorBlinkingNumber)
+        &&cursorBlinkingNumber>=-1&&cursorBlinkingNumber<=1&&std::floor(cursorBlinkingNumber)==cursorBlinkingNumber
+        &&(cursorStyle.toString().isEmpty()||cursorStyle.toString()==QLatin1String("block")
+            ||cursorStyle.toString()==QLatin1String("beam")||cursorStyle.toString()==QLatin1String("underline"))
+        &&cursorBlinking.toInt()>=-1&&cursorBlinking.toInt()<=1&&scrollbackLines.isDouble()
+        &&std::isfinite(scrollbackLinesNumber)&&scrollbackLinesNumber>=-2&&scrollbackLinesNumber<=100000
+        &&std::floor(scrollbackLinesNumber)==scrollbackLinesNumber&&applicationTitleChanges.isDouble()
+        &&std::isfinite(applicationTitleChangesNumber)&&applicationTitleChangesNumber>=-1&&applicationTitleChangesNumber<=1
+        &&std::floor(applicationTitleChangesNumber)==applicationTitleChangesNumber&&titleReporting.isDouble()
+        &&std::isfinite(titleReportingNumber)&&titleReportingNumber>=-1&&titleReportingNumber<=1
+        &&std::floor(titleReportingNumber)==titleReportingNumber&&validPolicy(QStringLiteral("mouseReporting"))
+        &&validPolicy(QStringLiteral("mouseWheelReporting"))&&validPolicy(QStringLiteral("mouseClickReporting"))
+        &&validPolicy(QStringLiteral("mouseAlternateScreenOnly"))&&validPolicy(QStringLiteral("alternateScroll"))
+        &&validPolicy(QStringLiteral("automaticAlternateScroll"))&&validPolicy(QStringLiteral("restrictAlternateScrollToVertical"))
+        &&validPolicy(QStringLiteral("disableAlternateScreenDragAutoscroll"));
+    const bool v11Appearance=version==11&&appearance.size()==28&&appearance.value(QStringLiteral("backgroundOpacity")).isDouble()
+        &&appearance.value(QStringLiteral("lightColorScheme")).isString()&&appearance.value(QStringLiteral("darkColorScheme")).isString()
+        &&cursorStyle.isString()&&cursorBlinking.isDouble()&&std::isfinite(cursorBlinkingNumber)
+        &&cursorBlinkingNumber>=-1&&cursorBlinkingNumber<=1&&std::floor(cursorBlinkingNumber)==cursorBlinkingNumber
+        &&(cursorStyle.toString().isEmpty()||cursorStyle.toString()==QLatin1String("block")
+            ||cursorStyle.toString()==QLatin1String("beam")||cursorStyle.toString()==QLatin1String("underline"))
+        &&cursorBlinking.toInt()>=-1&&cursorBlinking.toInt()<=1&&scrollbackLines.isDouble()
+        &&std::isfinite(scrollbackLinesNumber)&&scrollbackLinesNumber>=-2&&scrollbackLinesNumber<=100000
+        &&std::floor(scrollbackLinesNumber)==scrollbackLinesNumber&&applicationTitleChanges.isDouble()
+        &&std::isfinite(applicationTitleChangesNumber)&&applicationTitleChangesNumber>=-1&&applicationTitleChangesNumber<=1
+        &&std::floor(applicationTitleChangesNumber)==applicationTitleChangesNumber&&titleReporting.isDouble()
+        &&std::isfinite(titleReportingNumber)&&titleReportingNumber>=-1&&titleReportingNumber<=1
+        &&std::floor(titleReportingNumber)==titleReportingNumber&&validPolicy(QStringLiteral("mouseReporting"))
+        &&validPolicy(QStringLiteral("mouseWheelReporting"))&&validPolicy(QStringLiteral("mouseClickReporting"))
+        &&validPolicy(QStringLiteral("mouseAlternateScreenOnly"))&&validPolicy(QStringLiteral("alternateScroll"))
+        &&validPolicy(QStringLiteral("automaticAlternateScroll"))&&validPolicy(QStringLiteral("restrictAlternateScrollToVertical"))
+        &&validPolicy(QStringLiteral("disableAlternateScreenDragAutoscroll"))&&validPolicy(QStringLiteral("showScrollbar"))
+        &&validPolicy(QStringLiteral("autoHideScrollbar"))&&validPolicy(QStringLiteral("visualBell"))
+        &&validPolicy(QStringLiteral("boldFont"))&&validPolicy(QStringLiteral("boldBrightColors"))
+        &&validPolicy(QStringLiteral("sixelScrollsRight"))&&validPolicy(QStringLiteral("confirmMultilinePaste"))
+        &&validPolicy(QStringLiteral("copyOnSelect"))&&validPolicy(QStringLiteral("requireCtrlForLinks"));
+    const bool v12Appearance=version==12&&appearance.size()==30&&appearance.value(QStringLiteral("backgroundOpacity")).isDouble()
+        &&appearance.value(QStringLiteral("lightColorScheme")).isString()&&appearance.value(QStringLiteral("darkColorScheme")).isString()
+        &&cursorStyle.isString()&&cursorBlinking.isDouble()&&std::isfinite(cursorBlinkingNumber)
+        &&cursorBlinkingNumber>=-1&&cursorBlinkingNumber<=1&&std::floor(cursorBlinkingNumber)==cursorBlinkingNumber
+        &&(cursorStyle.toString().isEmpty()||cursorStyle.toString()==QLatin1String("block")
+            ||cursorStyle.toString()==QLatin1String("beam")||cursorStyle.toString()==QLatin1String("underline"))
+        &&cursorBlinking.toInt()>=-1&&cursorBlinking.toInt()<=1&&scrollbackLines.isDouble()
+        &&std::isfinite(scrollbackLinesNumber)&&scrollbackLinesNumber>=-2&&scrollbackLinesNumber<=100000
+        &&std::floor(scrollbackLinesNumber)==scrollbackLinesNumber&&applicationTitleChanges.isDouble()
+        &&std::isfinite(applicationTitleChangesNumber)&&applicationTitleChangesNumber>=-1&&applicationTitleChangesNumber<=1
+        &&std::floor(applicationTitleChangesNumber)==applicationTitleChangesNumber&&titleReporting.isDouble()
+        &&std::isfinite(titleReportingNumber)&&titleReportingNumber>=-1&&titleReportingNumber<=1
+        &&std::floor(titleReportingNumber)==titleReportingNumber&&validPolicy(QStringLiteral("mouseReporting"))
+        &&validPolicy(QStringLiteral("mouseWheelReporting"))&&validPolicy(QStringLiteral("mouseClickReporting"))
+        &&validPolicy(QStringLiteral("mouseAlternateScreenOnly"))&&validPolicy(QStringLiteral("alternateScroll"))
+        &&validPolicy(QStringLiteral("automaticAlternateScroll"))&&validPolicy(QStringLiteral("restrictAlternateScrollToVertical"))
+        &&validPolicy(QStringLiteral("disableAlternateScreenDragAutoscroll"))&&validPolicy(QStringLiteral("showScrollbar"))
+        &&validPolicy(QStringLiteral("autoHideScrollbar"))&&validPolicy(QStringLiteral("visualBell"))
+        &&validPolicy(QStringLiteral("boldFont"))&&validPolicy(QStringLiteral("boldBrightColors"))
+        &&validPolicy(QStringLiteral("sixelScrollsRight"))&&validPolicy(QStringLiteral("confirmMultilinePaste"))
+        &&validPolicy(QStringLiteral("copyOnSelect"))&&validPolicy(QStringLiteral("requireCtrlForLinks"))
+        &&validPolicy(QStringLiteral("allowBracketedPaste"))&&validPolicy(QStringLiteral("allowTerminalClipboardWrites"));
+    const bool v13Or14Appearance=((version==13&&appearance.size()==32)||(version==14&&appearance.size()==34))&&appearance.value(QStringLiteral("backgroundOpacity")).isDouble()
+        &&appearance.value(QStringLiteral("lightColorScheme")).isString()&&appearance.value(QStringLiteral("darkColorScheme")).isString()
+        &&cursorStyle.isString()&&cursorBlinking.isDouble()&&std::isfinite(cursorBlinkingNumber)
+        &&cursorBlinkingNumber>=-1&&cursorBlinkingNumber<=1&&std::floor(cursorBlinkingNumber)==cursorBlinkingNumber
+        &&(cursorStyle.toString().isEmpty()||cursorStyle.toString()==QLatin1String("block")
+            ||cursorStyle.toString()==QLatin1String("beam")||cursorStyle.toString()==QLatin1String("underline"))
+        &&cursorBlinking.toInt()>=-1&&cursorBlinking.toInt()<=1&&scrollbackLines.isDouble()
+        &&std::isfinite(scrollbackLinesNumber)&&scrollbackLinesNumber>=-2&&scrollbackLinesNumber<=100000
+        &&std::floor(scrollbackLinesNumber)==scrollbackLinesNumber&&applicationTitleChanges.isDouble()
+        &&std::isfinite(applicationTitleChangesNumber)&&applicationTitleChangesNumber>=-1&&applicationTitleChangesNumber<=1
+        &&std::floor(applicationTitleChangesNumber)==applicationTitleChangesNumber&&titleReporting.isDouble()
+        &&std::isfinite(titleReportingNumber)&&titleReportingNumber>=-1&&titleReportingNumber<=1
+        &&std::floor(titleReportingNumber)==titleReportingNumber&&validPolicy(QStringLiteral("mouseReporting"))
+        &&validPolicy(QStringLiteral("mouseWheelReporting"))&&validPolicy(QStringLiteral("mouseClickReporting"))
+        &&validPolicy(QStringLiteral("mouseAlternateScreenOnly"))&&validPolicy(QStringLiteral("alternateScroll"))
+        &&validPolicy(QStringLiteral("automaticAlternateScroll"))&&validPolicy(QStringLiteral("restrictAlternateScrollToVertical"))
+        &&validPolicy(QStringLiteral("disableAlternateScreenDragAutoscroll"))&&validPolicy(QStringLiteral("showScrollbar"))
+        &&validPolicy(QStringLiteral("autoHideScrollbar"))&&validPolicy(QStringLiteral("visualBell"))
+        &&validPolicy(QStringLiteral("boldFont"))&&validPolicy(QStringLiteral("boldBrightColors"))
+        &&validPolicy(QStringLiteral("sixelScrollsRight"))&&validPolicy(QStringLiteral("confirmMultilinePaste"))
+        &&validPolicy(QStringLiteral("copyOnSelect"))&&validPolicy(QStringLiteral("requireCtrlForLinks"))
+        &&validPolicy(QStringLiteral("allowBracketedPaste"))&&validPolicy(QStringLiteral("allowTerminalClipboardWrites"))
+        &&validPolicy(QStringLiteral("confirmControlCodePaste"))&&validPolicy(QStringLiteral("confirmLargePaste"));
+    return (oldAppearance||v3Appearance||v4Appearance||v5Appearance||v6Appearance||v7Appearance||v8Appearance||v9Appearance||v10Appearance||v11Appearance||v12Appearance
+            ||(v13Or14Appearance&&(version<14||(validPolicy(QStringLiteral("allowTerminalClipboardReads"))
+                &&validPolicy(QStringLiteral("allowTerminalPrimaryReads"))))))&&appearance.value(QStringLiteral("colorScheme")).isString()
         &&appearance.value(QStringLiteral("fontFamily")).isString()&&appearance.value(QStringLiteral("fontPointSize")).isDouble()
         &&bytes(obj).size()<=MaxPlain;
 }
@@ -72,14 +226,46 @@ QJsonObject normalizeDocument(QJsonObject obj){
     if(version==1){
         obj.insert(QStringLiteral("appearance"),QJsonObject{{QStringLiteral("colorScheme"),QString{}},
             {QStringLiteral("fontFamily"),QString{}},{QStringLiteral("fontPointSize"),0.0},{QStringLiteral("backgroundOpacity"),-1.0},
-            {QStringLiteral("lightColorScheme"),QString{}},{QStringLiteral("darkColorScheme"),QString{}}});
+            {QStringLiteral("lightColorScheme"),QString{}},{QStringLiteral("darkColorScheme"),QString{}},
+            {QStringLiteral("cursorStyle"),QString{}},{QStringLiteral("cursorBlinking"),-1},
+            {QStringLiteral("scrollbackLines"),-2},{QStringLiteral("applicationTitleChanges"),-1},{QStringLiteral("titleReporting"),-1},
+            {QStringLiteral("mouseReporting"),-1},{QStringLiteral("mouseWheelReporting"),-1},
+            {QStringLiteral("mouseClickReporting"),-1},{QStringLiteral("mouseAlternateScreenOnly"),-1},
+            {QStringLiteral("alternateScroll"),-1},{QStringLiteral("automaticAlternateScroll"),-1},
+            {QStringLiteral("restrictAlternateScrollToVertical"),-1},{QStringLiteral("disableAlternateScreenDragAutoscroll"),-1},
+            {QStringLiteral("showScrollbar"),-1},{QStringLiteral("autoHideScrollbar"),-1},{QStringLiteral("visualBell"),-1},
+            {QStringLiteral("boldFont"),-1},{QStringLiteral("boldBrightColors"),-1},{QStringLiteral("sixelScrollsRight"),-1},
+            {QStringLiteral("confirmMultilinePaste"),-1},{QStringLiteral("copyOnSelect"),-1},{QStringLiteral("requireCtrlForLinks"),-1},
+            {QStringLiteral("allowBracketedPaste"),-1},{QStringLiteral("allowTerminalClipboardWrites"),-1},
+            {QStringLiteral("allowTerminalClipboardReads"),-1},
+            {QStringLiteral("allowTerminalPrimaryReads"),-1},
+            {QStringLiteral("confirmControlCodePaste"),-1},{QStringLiteral("confirmLargePaste"),-1}});
     }else{
         auto appearance=obj.value(QStringLiteral("appearance")).toObject();
         if(version==2)appearance.insert(QStringLiteral("backgroundOpacity"),-1.0);
         if(version<4){appearance.insert(QStringLiteral("lightColorScheme"),QString{});appearance.insert(QStringLiteral("darkColorScheme"),QString{});}
+        if(version<5){appearance.insert(QStringLiteral("cursorStyle"),QString{});appearance.insert(QStringLiteral("cursorBlinking"),-1);}
+        if(version<6)appearance.insert(QStringLiteral("scrollbackLines"),-2);
+        if(version<7)appearance.insert(QStringLiteral("applicationTitleChanges"),-1);
+        if(version<8)appearance.insert(QStringLiteral("titleReporting"),-1);
+        if(version<9){appearance.insert(QStringLiteral("mouseReporting"),-1);appearance.insert(QStringLiteral("mouseWheelReporting"),-1);
+            appearance.insert(QStringLiteral("mouseClickReporting"),-1);appearance.insert(QStringLiteral("mouseAlternateScreenOnly"),-1);}
+        if(version<10){appearance.insert(QStringLiteral("alternateScroll"),-1);appearance.insert(QStringLiteral("automaticAlternateScroll"),-1);
+            appearance.insert(QStringLiteral("restrictAlternateScrollToVertical"),-1);appearance.insert(QStringLiteral("disableAlternateScreenDragAutoscroll"),-1);}
+        if(version<11){appearance.insert(QStringLiteral("showScrollbar"),-1);appearance.insert(QStringLiteral("autoHideScrollbar"),-1);
+            appearance.insert(QStringLiteral("visualBell"),-1);appearance.insert(QStringLiteral("boldFont"),-1);
+            appearance.insert(QStringLiteral("boldBrightColors"),-1);appearance.insert(QStringLiteral("sixelScrollsRight"),-1);
+            appearance.insert(QStringLiteral("confirmMultilinePaste"),-1);appearance.insert(QStringLiteral("copyOnSelect"),-1);
+            appearance.insert(QStringLiteral("requireCtrlForLinks"),-1);}
+        if(version<12){appearance.insert(QStringLiteral("allowBracketedPaste"),-1);
+            appearance.insert(QStringLiteral("allowTerminalClipboardWrites"),-1);}
+        if(version<13){appearance.insert(QStringLiteral("confirmControlCodePaste"),-1);
+            appearance.insert(QStringLiteral("confirmLargePaste"),-1);}
+        if(version<14){appearance.insert(QStringLiteral("allowTerminalClipboardReads"),-1);
+            appearance.insert(QStringLiteral("allowTerminalPrimaryReads"),-1);}
         obj.insert(QStringLiteral("appearance"),appearance);
     }
-    if(version<4)obj.insert(QStringLiteral("version"),4);
+    if(version<14)obj.insert(QStringLiteral("version"),14);
     return obj;
 }
 QJsonObject subset(const QJsonObject &launch,const QStringList &keys){QJsonObject out;for(const auto &key:keys)out.insert(key,launch.value(key));return out;}
@@ -115,7 +301,18 @@ ProfileSync::Merge ProfileSync::merge(const QJsonObject &sourceBase,const QList<
     const QList<QStringList> launchGroups{{QStringLiteral("command")},{QStringLiteral("directoryMode"),QStringLiteral("directory")},
         {QStringLiteral("container"),QStringLiteral("inheritContainerContext")}};
     const QList<QStringList> appearanceGroups{{QStringLiteral("colorScheme")},{QStringLiteral("fontFamily"),QStringLiteral("fontPointSize")},
-        {QStringLiteral("backgroundOpacity")},{QStringLiteral("lightColorScheme")},{QStringLiteral("darkColorScheme")}};
+        {QStringLiteral("backgroundOpacity")},{QStringLiteral("lightColorScheme")},{QStringLiteral("darkColorScheme")},
+        {QStringLiteral("cursorStyle")},{QStringLiteral("cursorBlinking")},{QStringLiteral("scrollbackLines")},
+        {QStringLiteral("applicationTitleChanges")},{QStringLiteral("titleReporting")},{QStringLiteral("mouseReporting")},
+        {QStringLiteral("mouseWheelReporting")},{QStringLiteral("mouseClickReporting")},{QStringLiteral("mouseAlternateScreenOnly")},
+        {QStringLiteral("alternateScroll")},{QStringLiteral("automaticAlternateScroll")},{QStringLiteral("restrictAlternateScrollToVertical")},
+        {QStringLiteral("disableAlternateScreenDragAutoscroll")},{QStringLiteral("showScrollbar")},{QStringLiteral("autoHideScrollbar")},
+        {QStringLiteral("visualBell")},{QStringLiteral("boldFont")},{QStringLiteral("boldBrightColors")},{QStringLiteral("sixelScrollsRight")},
+        {QStringLiteral("confirmMultilinePaste")},{QStringLiteral("copyOnSelect")},{QStringLiteral("requireCtrlForLinks")},
+        {QStringLiteral("allowBracketedPaste")},{QStringLiteral("allowTerminalClipboardWrites")},
+        {QStringLiteral("allowTerminalClipboardReads")},
+        {QStringLiteral("allowTerminalPrimaryReads")},
+        {QStringLiteral("confirmControlCodePaste")},{QStringLiteral("confirmLargePaste")}};
     const auto mergeFields=[&](const QJsonObject &original,const QString &section,const QList<QStringList> &groups){
         auto merged=original;
         for(const auto &keys:groups){

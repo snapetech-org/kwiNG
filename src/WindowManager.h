@@ -48,6 +48,7 @@ class AccountProfileSync;
 class TerminalSession;
 class TerminalTab;
 class PaneNode;
+class QuickTerminalShortcutPortal;
 
 struct LaunchOptions {
     LaunchRequest launch{};
@@ -100,7 +101,8 @@ public:
     Q_INVOKABLE bool exportWorkspaceSet(const QString &name, const QString &revision, const QUrl &file) const;
     Q_INVOKABLE bool importWorkspaceSet(const QString &name, const QUrl &file, const QString &revision, bool replace);
     Q_INVOKABLE bool removeWorkspaceSet(const QString &name, const QString &revision);
-    Q_INVOKABLE bool restoreWorkspaceSet(const QString &name, const QString &revision, bool allowReplacement);
+    Q_INVOKABLE bool restoreWorkspaceSet(const QString &name, const QString &revision, bool allowReplacement,
+                                         const QString &muxReviewRevision);
     Q_INVOKABLE bool switchWorkspaceSet(const QString &name, const QString &revision, bool allowReplacement);
     Q_INVOKABLE bool switchPreviousWorkspace();
     [[nodiscard]] bool focusSession(const QUuid &id);
@@ -181,6 +183,7 @@ private:
     QPointer<QQuickWindow> m_activeWindow{};
     QPointer<QQuickWindow> m_quickWindow{};
     QAction *m_quickTerminalShortcutAction{};
+    QuickTerminalShortcutPortal *m_quickTerminalShortcutPortal{};
     QVariantMap m_lastProgress{};
     QTimer m_workspaceSetRecoveryTimer{};
     QString m_workspaceSetRecoveryPath{};

@@ -7,17 +7,22 @@
 
 #include <KLocalizedString>
 #include <QDateTime>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QStringDecoder>
+#include <QStringList>
 #include <QSaveFile>
 #include <QTemporaryFile>
 #include <QStandardPaths>
+#include <QLockFile>
 #include <QUuid>
+#include <algorithm>
 #include <ReplayBuffer.h>
 #include <cmath>
 
@@ -96,6 +101,31 @@ bool rotationInfo(const QJsonObject &header,QString &group,int &segment)
         uuid.toString(QUuid::WithoutBraces)==group&&segment>=1&&segment<=MaxSegments;
 }
 
+void recordingMetadata(const QJsonObject &header,QString &note,bool &bookmarked,QString &host)
+{
+    note.clear();
+    bookmarked=false;
+    host.clear();
+    const auto noteValue=header.value(QStringLiteral("note"));
+    if(noteValue.isString()){
+        const auto candidate=noteValue.toString();
+        if(candidate.size()<=1024&&candidate.toUtf8().size()<=4096)note=candidate;
+    }
+    const auto bookmarkedValue=header.value(QStringLiteral("bookmarked"));
+    if(bookmarkedValue.isBool())bookmarked=bookmarkedValue.toBool();
+    const auto hostValue=header.value(QStringLiteral("host"));
+    if(hostValue.isString()){
+        const auto candidate=hostValue.toString();
+        if(candidate.size()<=255&&candidate.toUtf8().size()<=1024)host=candidate;
+    }
+}
+
+QString metadataRevision(const QJsonObject &header)
+{
+    return QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(header).toJson(QJsonDocument::Compact),
+                                                        QCryptographicHash::Sha256).toHex());
+}
+
 QFileInfoList files()
 {
     const auto dir = directory();
@@ -129,14 +159,18 @@ QVariantList entries()
             continue;
         }
         const auto header = lineObject(file);
-        QString group;int segment=0;
-        if (header.value(QStringLiteral("version")).toInt() != 1 || !validGrid(parseGrid(header))||!rotationInfo(header,group,segment)) {
+        QString group,note,host;int segment=0;bool bookmarked=false;
+        if (header.value(QStringLiteral("version")).toInt() != 1 || !validGrid(parseGrid(header))
+            ||!rotationInfo(header,group,segment)) {
             continue;
         }
+        recordingMetadata(header,note,bookmarked,host);
         result.append(QVariantMap{{QStringLiteral("id"), info.completeBaseName()},
                                   {QStringLiteral("started"), header.value(QStringLiteral("started")).toString()},
                                   {QStringLiteral("size"), info.size()}, {QStringLiteral("wallClock"), header.value(QStringLiteral("wallClock")).toBool()},
-                                  {QStringLiteral("group"),group},{QStringLiteral("segment"),segment}});
+                                  {QStringLiteral("group"),group},{QStringLiteral("segment"),segment},{QStringLiteral("host"),host},
+                                  {QStringLiteral("note"),note},{QStringLiteral("bookmarked"),bookmarked},
+                                  {QStringLiteral("metadataRevision"),metadataRevision(header)}});
     }
     return result;
 }
@@ -145,6 +179,45 @@ bool remove(const QString &id)
 {
     const auto name = path(id);
     return !name.isEmpty() && !QFileInfo(directory()).isSymLink() && !QFileInfo(name).isSymLink() && QFile::remove(name);
+}
+
+bool updateMetadata(const QString &id,const QString &note,bool bookmarked,const QString &expectedRevision)
+{
+    const auto name=path(id);
+    const QFileInfo info(name);
+    if(name.isEmpty()||QFileInfo(directory()).isSymLink()||info.isSymLink()||note.size()>1024||note.toUtf8().size()>4096
+        ||expectedRevision.size()!=64)return false;
+    QLockFile lock(name+QStringLiteral(".metadata-lock"));
+    lock.setStaleLockTime(30000);
+    if(!lock.tryLock(0))return false;
+
+    QFile source(name);
+    if(!source.open(QIODevice::ReadOnly)||source.size()>MaxFileBytes)return false;
+    const auto rawHeader=source.readLine(128*1024);
+    if(rawHeader.isEmpty()||!rawHeader.endsWith('\n'))return false;
+    const auto document=QJsonDocument::fromJson(rawHeader.trimmed());
+    if(!document.isObject())return false;
+    auto header=document.object();
+    QString group;int segment=0;
+    if(header.value(QStringLiteral("version")).toInt()!=1||!validGrid(parseGrid(header))
+        ||!rotationInfo(header,group,segment)||metadataRevision(header)!=expectedRevision)return false;
+    const auto body=source.readAll();
+    if(source.error()!=QFileDevice::NoError||rawHeader.size()+body.size()>MaxFileBytes)return false;
+    source.close();
+
+    if(note.isEmpty())header.remove(QStringLiteral("note"));
+    else header.insert(QStringLiteral("note"),note);
+    if(bookmarked)header.insert(QStringLiteral("bookmarked"),true);
+    else header.remove(QStringLiteral("bookmarked"));
+    const auto encodedHeader=QJsonDocument(header).toJson(QJsonDocument::Compact)+'\n';
+    if(encodedHeader.size()+body.size()>MaxFileBytes)return false;
+    QSaveFile destination(name);
+    if(!destination.open(QIODevice::WriteOnly)||!destination.setPermissions(QFileDevice::ReadOwner|QFileDevice::WriteOwner))return false;
+    if(destination.write(encodedHeader)!=encodedHeader.size()||destination.write(body)!=body.size()){
+        destination.cancelWriting();
+        return false;
+    }
+    return destination.commit();
 }
 
 bool read(const QString &id, Recording &recording)
@@ -159,9 +232,12 @@ bool read(const QString &id, Recording &recording)
     Recording next;
     next.initialGrid = parseGrid(header);
     next.wallClock = header.value(QStringLiteral("wallClock")).toBool();
-    if (header.value(QStringLiteral("version")).toInt() != 1 || !validGrid(next.initialGrid)||!rotationInfo(header,next.group,next.segment)) {
+    if (header.value(QStringLiteral("version")).toInt() != 1 || !validGrid(next.initialGrid)
+        ||!rotationInfo(header,next.group,next.segment)) {
         return false;
     }
+    recordingMetadata(header,next.note,next.bookmarked,next.host);
+    next.metadataRevision=metadataRevision(header);
     while (!file.atEnd()) {
         const auto item = lineObject(file);
         const auto time = item.value(QStringLiteral("t")).toInteger(-1);
@@ -211,10 +287,11 @@ bool read(const QString &id, Recording &recording)
 Writer::Writer() = default;
 Writer::~Writer() { (void)finish(); }
 
-bool Writer::start(QSize grid,bool wallClock,int segments)
+bool Writer::start(QSize grid,bool wallClock,int segments,const QString &host)
 {
     if(m_file||segments<1||segments>MaxSegments||(!wallClock&&segments!=1))return false;
     m_wallClock=wallClock;m_segments=segments;m_segment=1;m_savedSegments=0;
+    m_host=host.size()<=255&&host.toUtf8().size()<=1024?host:QString{};
     m_group=segments>1?QUuid::createUuid().toString(QUuid::WithoutBraces):QString{};
     return startSegment(grid);
 }
@@ -250,6 +327,7 @@ bool Writer::startSegment(QSize grid)
     if(!m_group.isEmpty()){
         metadata.insert(QStringLiteral("group"),m_group);metadata.insert(QStringLiteral("segment"),m_segment);
     }
+    if(!m_host.isEmpty())metadata.insert(QStringLiteral("host"),m_host);
     const QByteArray header=QJsonDocument(metadata).toJson(QJsonDocument::Compact)+'\n';
     m_written = m_file->write(header);
     if (m_written != header.size()) {
@@ -394,7 +472,32 @@ RecordingPlayback::RecordingPlayback(QObject *parent) : QObject(parent)
 RecordingPlayback::~RecordingPlayback() = default;
 
 QVariantList RecordingPlayback::entries() const { return RecordingStore::entries(); }
+QVariantList RecordingPlayback::filterEntries(const QVariantList &entries,const QString &query,
+                                               const QString &timestampedLabel,const QString &visualLabel) const
+{
+    if(query.size()>256)return {};
+    const auto normalized=query.normalized(QString::NormalizationForm_KC).toCaseFolded();
+    static const QRegularExpression whitespace(QStringLiteral("\\s+"));
+    const auto terms=normalized.split(whitespace,Qt::SkipEmptyParts);
+    if(terms.isEmpty())return entries;
+    QVariantList result;
+    for(const auto &entry:entries){
+        const auto record=entry.toMap();
+        const auto haystack=QStringList{record.value(QStringLiteral("id")).toString(),
+            record.value(QStringLiteral("started")).toString(),record.value(QStringLiteral("group")).toString(),
+            record.value(QStringLiteral("host")).toString(),record.value(QStringLiteral("note")).toString(),
+            record.value(QStringLiteral("segment")).toString(),
+            record.value(QStringLiteral("wallClock")).toBool()?timestampedLabel:visualLabel}
+            .join(QLatin1Char(' ')).normalized(QString::NormalizationForm_KC).toCaseFolded();
+        if(std::all_of(terms.cbegin(),terms.cend(),[&](const QString &term){return haystack.contains(term);}))result.append(entry);
+    }
+    return result;
+}
 bool RecordingPlayback::remove(const QString &id) { return RecordingStore::remove(id); }
+bool RecordingPlayback::updateMetadata(const QString &id,const QString &note,bool bookmarked,const QString &expectedRevision)
+{
+    return RecordingStore::updateMetadata(id,note,bookmarked,expectedRevision);
+}
 QVariantList RecordingPlayback::markers() const
 {
     QVariantList result;

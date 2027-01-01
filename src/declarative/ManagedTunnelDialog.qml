@@ -16,6 +16,17 @@ Controls.Dialog {
     readonly property string type: kind.currentValue ?? "local"
     property string stopTarget: ""
     property string diagnosticsId: ""
+    property var selectedConnection: null
+    function routeDescription(): string {
+        if (!selectedConnection) return "";
+        const parts = [];
+        if (selectedConnection.connectionUser) parts.push(KI18n.i18nc("@info", "user %1 from %2", selectedConnection.connectionUser, selectedConnection.connectionUserSource));
+        if ((selectedConnection.connectionPort ?? 0) > 0) parts.push(KI18n.i18nc("@info", "SSH port %1 from %2", selectedConnection.connectionPort, selectedConnection.connectionPortSource));
+        if (selectedConnection.connectionJumpHost) parts.push(KI18n.i18nc("@info", "jump chain %1 from %2", selectedConnection.connectionJumpHost, selectedConnection.connectionJumpHostSource));
+        if (selectedConnection.connectionIdentityFile) parts.push(KI18n.i18nc("@info", "identity file %1 from %2", selectedConnection.connectionIdentityFile, selectedConnection.connectionIdentityFileSource));
+        else if (selectedConnection.connectionIdentityFileSource) parts.push(KI18n.i18nc("@info", "OpenSSH default identity from %1", selectedConnection.connectionIdentityFileSource));
+        return parts.join(" · ");
+    }
     modal: true
     anchors.centerIn: parent
     width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 40)
@@ -27,6 +38,7 @@ Controls.Dialog {
         aliases.model = sessionModel.sshAliases();
         hosts.currentIndex = -1;
         aliases.currentIndex = -1;
+        selectedConnection = null;
         destination.clear();
         kind.currentIndex = 0;
         port.value = 8080;
@@ -38,7 +50,7 @@ Controls.Dialog {
         diagnosticsId = "";
     }
     onOpened: destination.forceActiveFocus()
-    onClosed: { destination.clear(); target.clear(); stopTarget = ""; diagnosticsId = ""; reverseConsent.checked = false; }
+    onClosed: { destination.clear(); target.clear(); stopTarget = ""; diagnosticsId = ""; reverseConsent.checked = false; selectedConnection = null; }
     contentItem: Controls.ScrollView {
         id: scroll
         contentWidth: availableWidth
@@ -66,14 +78,17 @@ Controls.Dialog {
                     textRole: "name"
                     displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Saved connections…") : currentText
                     Accessible.name: KI18n.i18nc("@info:accessibility", "Saved SSH connections")
-                    onActivated: destination.text = model[currentIndex].value
+                    onActivated: {
+                        dialog.selectedConnection = model[currentIndex];
+                        destination.text = model[currentIndex].value;
+                    }
                 }
                 Controls.ComboBox {
                     id: aliases
                     Layout.fillWidth: true
                     displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "SSH aliases…") : currentText
                     Accessible.name: KI18n.i18nc("@info:accessibility", "SSH configuration aliases")
-                    onActivated: destination.text = currentText
+                    onActivated: { dialog.selectedConnection = null; destination.text = currentText; }
                 }
                 Controls.Label { text: KI18n.i18nc("@label:textbox", "SSH destination") }
                 Controls.TextField {
@@ -123,6 +138,22 @@ Controls.Dialog {
             }
             Controls.Label {
                 Layout.fillWidth: true
+                visible: dialog.routeDescription().length > 0
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                text: KI18n.i18nc("@info", "Saved route: %1", dialog.routeDescription())
+                Accessible.name: text
+            }
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                visible: (dialog.selectedConnection?.connectionEnvironment?.length ?? 0) > 0 || !!dialog.selectedConnection?.connectionIdentityFile
+                type: Kirigami.MessageType.Information
+                text: (dialog.selectedConnection?.connectionEnvironment?.length ?? 0) > 0
+                    ? KI18n.i18nc("@info", "The saved environment profile is not sent by managed forwarding because SSH opens no remote session for a tunnel. The selected identity still applies.")
+                    : KI18n.i18nc("@info", "The selected SSH identity applies to this managed tunnel.")
+            }
+            Controls.Label {
+                Layout.fillWidth: true
                 textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
                 text: dialog.type === "reverse"
@@ -150,7 +181,11 @@ Controls.Dialog {
                     icon.name: "media-playback-start"
                     enabled: dialog.manager.available && destination.text.trim().length > 0 && (dialog.type !== "reverse" || reverseConsent.checked)
                     onClicked: {
-                        if (dialog.manager.startWithReconnect(dialog.type, destination.text.trim(), port.value, target.text.trim(), targetPort.value, reverseConsent.checked, reconnect.checked)) {
+                        const route = dialog.selectedConnection ?? {};
+                        if (dialog.manager.startWithReconnect(dialog.type, destination.text.trim(), port.value, target.text.trim(), targetPort.value,
+                            reverseConsent.checked, reconnect.checked, route.connectionUser ?? "", route.connectionPort ?? 0,
+                            route.connectionJumpHost ?? "", route.connectionIdentityFile ?? "", route.connectionProxyType ?? "",
+                            route.connectionProxyHost ?? "", route.connectionProxyPort ?? 0)) {
                             reverseConsent.checked = false;
                         }
                     }

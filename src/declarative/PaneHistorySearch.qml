@@ -32,6 +32,16 @@ Controls.Dialog {
 
     WorkspaceHistorySearch { id: fullSearch; objectName: "workspaceHistorySearch" }
 
+    Timer {
+        id: queryDebounce
+        interval: 250
+        repeat: false
+        onTriggered: {
+            if (dialog.visible && queryField.text.length > 0)
+                dialog.refresh();
+        }
+    }
+
     Connections {
         target: fullSearch
 
@@ -42,10 +52,16 @@ Controls.Dialog {
     }
 
     function clearResults(): void {
+        queryDebounce.stop();
         searchAnnouncementPending = false;
         fullSearch.cancel();
         results = ({});
         status = "";
+    }
+    function scheduleRefresh(): void {
+        clearResults();
+        if (visible && queryField.text.length > 0)
+            queryDebounce.restart();
     }
     function announce(message: string): void {
         if (message.length > 0)
@@ -65,6 +81,9 @@ Controls.Dialog {
         searchAnnouncementPending = false;
         announce(resultSummary());
     }
+    function effectiveCaseSensitive(): bool {
+        return caseSensitive.checked || (smartCase.checked && queryField.text !== queryField.text.toLowerCase());
+    }
     function cancelSearch(): void {
         clearResults();
         announce(KI18n.i18nc("@info", "Search cancelled."));
@@ -73,11 +92,11 @@ Controls.Dialog {
         clearResults();
         if (queryField.text.length === 0) return;
         if (recent) {
-            results = sessionModel.searchPaneHistory(queryField.text, caseSensitive.checked, wholeWord.checked);
+            results = sessionModel.searchPaneHistory(queryField.text, effectiveCaseSensitive(), wholeWord.checked);
             announce(resultSummary());
         } else if (!(commandOnly.checked
-            ? fullSearch.startCommandRangeFiltered(windowManager, sessionModel, scope.currentIndex === 0, queryField.text, regex.checked, caseSensitive.checked, wholeWord.checked, commandOrdinal.value)
-            : fullSearch.startFiltered(windowManager, sessionModel, scope.currentIndex === 0, queryField.text, regex.checked, caseSensitive.checked, wholeWord.checked))) {
+            ? fullSearch.startCommandRangeFiltered(windowManager, sessionModel, scope.currentIndex === 0, queryField.text, regex.checked, effectiveCaseSensitive(), wholeWord.checked, commandOrdinal.value)
+            : fullSearch.startFiltered(windowManager, sessionModel, scope.currentIndex === 0, queryField.text, regex.checked, effectiveCaseSensitive(), wholeWord.checked))) {
             status = fullSearch.error || KI18n.i18nc("@info", "Enter a nonempty search without control characters.");
             announce(status);
         } else {
@@ -103,6 +122,7 @@ Controls.Dialog {
         if (initialFilters) {
             if (recent) scope.currentIndex = 1;
             caseSensitive.checked = !!initialFilters.matchCase;
+            smartCase.checked = initialFilters.smartCase !== false;
             wholeWord.checked = !!initialFilters.wholeWord;
             regex.checked = !!initialFilters.regex;
             commandOnly.checked = !!initialFilters.latestCommand;
@@ -134,7 +154,7 @@ Controls.Dialog {
                 KI18n.i18nc("@item", "This window · full retained history"),
                 KI18n.i18nc("@item", "This window · filtered recent output")]
             Accessible.name: KI18n.i18nc("@label", "Search scope")
-            onActivated: dialog.clearResults()
+            onActivated: dialog.scheduleRefresh()
         }
         Controls.Label {
             Layout.fillWidth: true
@@ -158,8 +178,9 @@ Controls.Dialog {
                 placeholderText: KI18n.i18nc("@info:placeholder", "Search terminal history…")
                 maximumLength: 256
                 Accessible.name: KI18n.i18nc("@label:textbox", "Find across panes")
+                Accessible.description: KI18n.i18nc("@info:accessibility", "Search updates after a short pause while typing. Press Enter to search immediately.")
                 Accessible.searchEdit: true
-                onTextEdited: dialog.clearResults()
+                onTextEdited: dialog.scheduleRefresh()
                 onAccepted: dialog.refresh()
             }
             Controls.Button {
@@ -179,19 +200,28 @@ Controls.Dialog {
         RowLayout {
             Controls.CheckBox {
                 id: caseSensitive
+                objectName: "historyMatchCase"
                 text: KI18n.i18nc("@option:check", "Match case")
-                onToggled: dialog.clearResults()
+                onToggled: dialog.scheduleRefresh()
+            }
+            Controls.CheckBox {
+                id: smartCase
+                objectName: "historySmartCase"
+                checked: true
+                text: KI18n.i18nc("@option:check", "Smart case")
+                Accessible.description: KI18n.i18nc("@info", "Uppercase letters in the query enable case-sensitive matching. Lowercase-only queries ignore case.")
+                onToggled: dialog.scheduleRefresh()
             }
             Controls.CheckBox {
                 id: wholeWord
                 text: KI18n.i18nc("@option:check", "Whole word")
-                onToggled: dialog.clearResults()
+                onToggled: dialog.scheduleRefresh()
             }
             Controls.CheckBox {
                 id: regex
                 visible: !dialog.recent
                 text: KI18n.i18nc("@option:check", "Regular expression")
-                onToggled: dialog.clearResults()
+                onToggled: dialog.scheduleRefresh()
             }
         }
 
@@ -203,7 +233,7 @@ Controls.Dialog {
                 Layout.fillWidth: true
                 text: KI18n.i18nc("@option:check", "Marked command output only")
                 Accessible.description: KI18n.i18nc("@info", "Requires shell integration marks. Panes without the requested retained output range are unavailable.")
-                onToggled: dialog.clearResults()
+                onToggled: dialog.scheduleRefresh()
             }
             Controls.SpinBox {
                 id: commandOrdinal
@@ -212,7 +242,7 @@ Controls.Dialog {
                 to: 100
                 editable: true
                 Accessible.name: KI18n.i18nc("@label:spinbox", "Marked command number from newest")
-                onValueModified: dialog.clearResults()
+                onValueModified: dialog.scheduleRefresh()
             }
         }
         Controls.Label {

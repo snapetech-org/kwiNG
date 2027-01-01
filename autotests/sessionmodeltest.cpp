@@ -10,6 +10,7 @@
 #include "LocalFiles.h"
 #include "LocalSystem.h"
 #include "ManagedTunnels.h"
+#include "SshProxyHelper.h"
 #include "RemoteFiles.h"
 #include "CommandTimeline.h"
 #include "RemoteSystem.h"
@@ -53,6 +54,8 @@
 #include <QUrl>
 #include <QUuid>
 #include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QSslConfiguration>
@@ -68,6 +71,7 @@
 #include <memory>
 #include <algorithm>
 #include <limits>
+#include <cstring>
 #include <signal.h>
 
 using namespace Kwi;
@@ -133,7 +137,13 @@ private Q_SLOTS:
     void liveRememberedAccount();
     void sessionSharingPolicy();
     void workflowStoreAndDraftPolicy();
+    void sshProxyHttpHandshake();
+    void sshProxySocksHandshake();
     void sixelPreferenceAppliesToExistingSessions();
+    void presetApplicationTitlePolicyAppliesToLiveSessions();
+    void presetMouseReportingPoliciesApplyToLiveSessions();
+    void presetAlternateScrollPoliciesApplyToLiveSessions();
+    void presetTerminalInteractionPoliciesApplyToLiveSessions();
     void workspaceReviewAndRestore();
     void workspaceCrashRecovery();
     void crossPaneSearchAndOneShotWatch();
@@ -266,7 +276,12 @@ void TabModelTest::recordingPrivacyAndReplay()
     QVERIFY(!session->startRecording());
     const auto files = RecordingStore::entries();
     QCOMPARE(files.size(), before + 1);
-    const auto id = files.first().toMap().value(QStringLiteral("id")).toString();
+    const auto initialEntry=files.first().toMap();
+    const auto id = initialEntry.value(QStringLiteral("id")).toString();
+    QVERIFY(!initialEntry.value(QStringLiteral("bookmarked")).toBool());
+    QVERIFY(initialEntry.value(QStringLiteral("note")).toString().isEmpty());
+    const auto initialMetadataRevision=initialEntry.value(QStringLiteral("metadataRevision")).toString();
+    QCOMPARE(initialMetadataRevision.size(),64);
     RecordingStore::Recording data;
     QVERIFY(RecordingStore::read(id, data));
     QByteArray bytes;
@@ -276,8 +291,26 @@ void TabModelTest::recordingPrivacyAndReplay()
     QVERIFY(bytes.contains("BEFORE_PAUSE"));
     QVERIFY(bytes.contains("AFTER_RESUME"));
     QVERIFY(!bytes.contains("NOT_RECORDED"));
-    QVERIFY(!RecordingStore::read(QStringLiteral("../invalid"), data));
     RecordingPlayback player;
+    QVERIFY(player.updateMetadata(id,QStringLiteral("Follow up with the remote operator."),true,initialMetadataRevision));
+    QVERIFY(!player.updateMetadata(id,QStringLiteral("Stale note must not replace the saved note."),false,initialMetadataRevision));
+    const auto updatedEntries=player.entries();
+    const auto updatedIt=std::find_if(updatedEntries.cbegin(),updatedEntries.cend(),[&id](const QVariant &entry){
+        return entry.toMap().value(QStringLiteral("id")).toString()==id;
+    });
+    QVERIFY(updatedIt!=updatedEntries.cend());
+    const auto updatedEntry=updatedIt->toMap();
+    QVERIFY(updatedEntry.value(QStringLiteral("bookmarked")).toBool());
+    QCOMPARE(updatedEntry.value(QStringLiteral("note")).toString(),QStringLiteral("Follow up with the remote operator."));
+    QVERIFY(updatedEntry.value(QStringLiteral("metadataRevision")).toString()!=initialMetadataRevision);
+    QVERIFY(!player.updateMetadata(id,QString(1025,u'x'),true,updatedEntry.value(QStringLiteral("metadataRevision")).toString()));
+    QVERIFY(RecordingStore::read(id,data));
+    QVERIFY(data.bookmarked);
+    QCOMPARE(data.note,QStringLiteral("Follow up with the remote operator."));
+    QByteArray outputAfterMetadataEdit;
+    for(const auto &event:data.events)outputAfterMetadataEdit+=event.output;
+    QCOMPARE(outputAfterMetadataEdit,bytes);
+    QVERIFY(!RecordingStore::read(QStringLiteral("../invalid"), data));
     QVERIFY(player.load(id));
     player.seek(player.duration());
     QTRY_VERIFY(!player.busy());
@@ -301,6 +334,7 @@ void TabModelTest::recordingPrivacyAndReplay()
     QCOMPARE(castHeader.value(QStringLiteral("term")).toObject().value(QStringLiteral("cols")).toInt(),80);
     QCOMPARE(castHeader.value(QStringLiteral("term")).toObject().value(QStringLiteral("rows")).toInt(),24);
     QVERIFY(!castBytes.contains("NOT_RECORDED"));
+    QVERIFY(!castBytes.contains("Follow up with the remote operator."));
     castFile.close();
     const auto castV2Url=QUrl::fromLocalFile(castDir.filePath(QStringLiteral("visual-v2.cast")));
     QVERIFY(player.exportPortableRecording(id,castV2Url,true,2));
@@ -324,6 +358,8 @@ void TabModelTest::recordingPrivacyAndReplay()
     RecordingStore::Recording imported;
     QVERIFY(RecordingStore::read(importedId,imported));
     QVERIFY(!imported.wallClock);
+    QVERIFY(imported.note.isEmpty());
+    QVERIFY(!imported.bookmarked);
     QByteArray importedBytes;
     for(const auto &event:imported.events)importedBytes+=event.output;
     QVERIFY(importedBytes.contains("AFTER_RESUME"));
@@ -472,7 +508,7 @@ void TabModelTest::recordingPrivacyAndReplay()
     // that crossed a segment boundary. Use the actual bounded file writer.
     RecordingStore::Writer writer;
     QVERIFY(!writer.start(QSize(80,24),false,2));
-    QVERIFY(writer.start(QSize(80,24),true,2));
+    QVERIFY(writer.start(QSize(80,24),true,2,QStringLiteral("ops.example.net")));
     QByteArray payload;
     for(int i=0;i<150;++i)payload.append(QByteArray(65536,char(i)));
     QVERIFY(writer.append(payload));
@@ -490,15 +526,34 @@ void TabModelTest::recordingPrivacyAndReplay()
         if(row.value(QStringLiteral("group")).toString().isEmpty())continue;
         const auto segment=row.value(QStringLiteral("segment")).toInt();
         QVERIFY(segment>=1&&segment<=2);
+        QCOMPARE(row.value(QStringLiteral("host")).toString(),QStringLiteral("ops.example.net"));
         QVERIFY(RecordingStore::read(row.value(QStringLiteral("id")).toString(),data));
         if(group.isEmpty())group=data.group;
         QCOMPARE(data.group,group);
         QCOMPARE(data.segment,segment);
+        QCOMPARE(data.host,QStringLiteral("ops.example.net"));
+        if(segment==1){
+            QVERIFY(RecordingStore::updateMetadata(row.value(QStringLiteral("id")).toString(),QStringLiteral("release capture Straße"),true,
+                                                   data.metadataRevision));
+            QVERIFY(RecordingStore::read(row.value(QStringLiteral("id")).toString(),data));
+            QCOMPARE(data.host,QStringLiteral("ops.example.net"));
+            QCOMPARE(data.note,QStringLiteral("release capture Straße"));
+            QVERIFY(data.bookmarked);
+        }
         for(const auto &event:data.events)recovered[segment-1]+=event.output;
         ids[segment-1]=row.value(QStringLiteral("id")).toString();
     }
     QVERIFY(!group.isEmpty());
     QCOMPARE(recovered[0]+recovered[1],payload);
+    const auto recordingEntries=RecordingStore::entries();
+    const auto matchingRecordings=player.filterEntries(recordingEntries,QStringLiteral("OPS.EXAMPLE.NET   STRASSE"),
+        QStringLiteral("Timestamped log"),QStringLiteral("Visual recording"));
+    QCOMPARE(matchingRecordings.size(),1);
+    QCOMPARE(matchingRecordings.first().toMap().value(QStringLiteral("id")).toString(),ids[0]);
+    QCOMPARE(player.filterEntries(recordingEntries,QStringLiteral("ops.example.net timestamped"),
+        QStringLiteral("Timestamped log"),QStringLiteral("Visual recording")).size(),2);
+    QVERIFY(player.filterEntries(recordingEntries,QStringLiteral("ops.example.net missing-note"),
+        QStringLiteral("Timestamped log"),QStringLiteral("Visual recording")).isEmpty());
     const auto combined=QUrl::fromLocalFile(logDir.filePath(QStringLiteral("combined.jsonl")));
     QVERIFY(!player.exportLogSegments({ids[1],ids[0]},combined,true));
     QVERIFY(!QFileInfo::exists(combined.toLocalFile()));
@@ -508,6 +563,10 @@ void TabModelTest::recordingPrivacyAndReplay()
     const auto combinedHeader=combinedFile.readLine();
     QVERIFY(combinedHeader.contains("\"version\":2"));
     QVERIFY(combinedHeader.contains("\"segments\":2"));
+    const auto combinedBytes=combinedHeader+combinedFile.readAll();
+    QVERIFY(!combinedBytes.contains("ops.example.net"));
+    QVERIFY(!combinedBytes.contains("release capture"));
+    QVERIFY(!combinedBytes.contains("bookmarked"));
     QVERIFY(RecordingStore::remove(ids[0]));
     QVERIFY(RecordingStore::remove(ids[1]));
 
@@ -641,6 +700,173 @@ void TabModelTest::workflowImportReview()
     review = reviewImport(Kind::Snippets, url);
     QVERIFY(importFile(Kind::Snippets, url, review.value(QStringLiteral("revision")).toString(), {name}, false));
     QVERIFY(remove(Kind::Snippets, name));
+
+    const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto hostName = QStringLiteral("SSH group test ") + id;
+    const auto rootGroup = QStringLiteral("Production-") + id;
+    const auto childGroup = rootGroup + QStringLiteral("/Database");
+    const auto hostUrl = QUrl::fromLocalFile(dir.filePath(QStringLiteral("hosts.json")));
+    QFile rootIdentityFile(dir.filePath(QStringLiteral("root_identity")));
+    QVERIFY(rootIdentityFile.open(QIODevice::WriteOnly));
+    QVERIFY(rootIdentityFile.write("fixture root identity") > 0);
+    rootIdentityFile.close();
+    QFile hostIdentityFile(dir.filePath(QStringLiteral("host_identity")));
+    QVERIFY(hostIdentityFile.open(QIODevice::WriteOnly));
+    QVERIFY(hostIdentityFile.write("fixture host identity") > 0);
+    hostIdentityFile.close();
+    const auto rootIdentity = QFileInfo(rootIdentityFile.fileName()).canonicalFilePath();
+    const auto hostIdentity = QFileInfo(hostIdentityFile.fileName()).canonicalFilePath();
+    QCOMPARE(canonicalSshIdentityFilePath(rootIdentityFile.fileName()), rootIdentity);
+    QVERIFY(canonicalSshIdentityFilePath(dir.filePath(QStringLiteral("missing_identity"))).isEmpty());
+    QVERIFY(!saveSshHost(hostName, QStringLiteral("ops@db.example"), rootGroup + QStringLiteral("//Database"), {}));
+    QVERIFY(!saveSshHost(hostName, QStringLiteral("ops@db.example"), childGroup,
+        {QStringLiteral("critical"), QStringLiteral("CRITICAL")}));
+    QVERIFY(saveSshGroupSettings(rootGroup, QStringLiteral("teamuser"), 2222, QStringLiteral("bastion.example"),
+        QStringLiteral("LANG=en_US.UTF-8\nAPP_ENV=production\nREMOVE_ME=parent"), rootIdentity, false,
+        QStringLiteral("http"), QStringLiteral("proxy.corp.example"), 8080));
+    QVERIFY(saveSshGroupSettings(childGroup, {}, 2200, {}, QStringLiteral("APP_ENV=staging\n-REMOVE_ME"), {}, false,
+        QStringLiteral("socks5"), QStringLiteral("socks.db.example"), 1080));
+    QVERIFY(saveSshHost(hostName, QStringLiteral("ops@db.example"), childGroup,
+        {QStringLiteral("critical"), QStringLiteral("on-call")}, QStringLiteral("dbadmin"), 2201, {},
+        QStringLiteral("APP_ENV=host\nDB_ROLE=primary"), hostIdentity));
+    const auto hostEntry = [&hostName] {
+        for (const auto &candidate : entries(Kind::Hosts)) {
+            const auto value = candidate.toMap();
+            if (value.value(QStringLiteral("name")).toString() == hostName) return value;
+        }
+        return QVariantMap{};
+    };
+    auto host = hostEntry();
+    QCOMPARE(host.value(QStringLiteral("name")).toString(), hostName);
+    QCOMPARE(host.value(QStringLiteral("groupPath")).toString(), childGroup);
+    QCOMPARE(host.value(QStringLiteral("tags")).toStringList(), QStringList({QStringLiteral("critical"), QStringLiteral("on-call")}));
+    QCOMPARE(host.value(QStringLiteral("connectionUser")).toString(), QStringLiteral("ops"));
+    QCOMPARE(host.value(QStringLiteral("connectionUserSource")).toString(), QStringLiteral("destination"));
+    QCOMPARE(host.value(QStringLiteral("connectionPort")).toInt(), 2201);
+    QCOMPARE(host.value(QStringLiteral("connectionPortSource")).toString(), QStringLiteral("host override"));
+    QCOMPARE(host.value(QStringLiteral("connectionJumpHost")).toString(), QStringLiteral("bastion.example"));
+    QCOMPARE(host.value(QStringLiteral("connectionJumpHostSource")).toString(), rootGroup);
+    QCOMPARE(host.value(QStringLiteral("connectionIdentityFile")).toString(), hostIdentity);
+    QCOMPARE(host.value(QStringLiteral("connectionIdentityFileSource")).toString(), QStringLiteral("host override"));
+    QCOMPARE(host.value(QStringLiteral("connectionProxyType")).toString(), QStringLiteral("socks5"));
+    QCOMPARE(host.value(QStringLiteral("connectionProxyHost")).toString(), QStringLiteral("socks.db.example"));
+    QCOMPARE(host.value(QStringLiteral("connectionProxyPort")).toInt(), 1080);
+    QCOMPARE(host.value(QStringLiteral("connectionProxySource")).toString(), childGroup);
+    QVERIFY(saveSshHost(hostName, QStringLiteral("ops@db.example"), childGroup,
+        {QStringLiteral("critical"), QStringLiteral("on-call")}, QStringLiteral("dbadmin"), 2201, {},
+        QStringLiteral("APP_ENV=host\nDB_ROLE=primary"), hostIdentity, false,
+        QStringLiteral("http"), QStringLiteral("proxy.host.example"), 3128));
+    host = hostEntry();
+    QCOMPARE(host.value(QStringLiteral("connectionProxyType")).toString(), QStringLiteral("http"));
+    QCOMPARE(host.value(QStringLiteral("connectionProxyHost")).toString(), QStringLiteral("proxy.host.example"));
+    QCOMPARE(host.value(QStringLiteral("connectionProxySource")).toString(), QStringLiteral("host override"));
+    QVERIFY(saveSshHost(hostName, QStringLiteral("ops@db.example"), childGroup,
+        {QStringLiteral("critical"), QStringLiteral("on-call")}, QStringLiteral("dbadmin"), 2201, {},
+        QStringLiteral("APP_ENV=host\nDB_ROLE=primary"), hostIdentity, false, {}, {}, 0, true));
+    host = hostEntry();
+    QVERIFY(host.value(QStringLiteral("connectionProxyType")).toString().isEmpty());
+    QCOMPARE(host.value(QStringLiteral("connectionProxySource")).toString(), QStringLiteral("host override"));
+    QVERIFY(saveSshHost(hostName, QStringLiteral("ops@db.example"), childGroup,
+        {QStringLiteral("critical"), QStringLiteral("on-call")}, QStringLiteral("dbadmin"), 2201, {},
+        QStringLiteral("APP_ENV=host\nDB_ROLE=primary"), hostIdentity));
+    host = hostEntry();
+    QCOMPARE(host.value(QStringLiteral("connectionEnvironment")).toStringList(),
+        QStringList({QStringLiteral("APP_ENV=host"), QStringLiteral("DB_ROLE=primary"), QStringLiteral("LANG=en_US.UTF-8")}));
+    const auto hostEnvironmentSources = host.value(QStringLiteral("connectionEnvironmentSources")).toMap();
+    QCOMPARE(hostEnvironmentSources.value(QStringLiteral("APP_ENV")).toString(), QStringLiteral("host override"));
+    QCOMPARE(hostEnvironmentSources.value(QStringLiteral("LANG")).toString(), rootGroup);
+    QVERIFY(!host.value(QStringLiteral("connectionEnvironment")).toStringList().contains(QStringLiteral("REMOVE_ME=parent")));
+    const auto inherited = resolveSshSettings(childGroup, {}, 0, {}, QStringLiteral("db.example"));
+    QCOMPARE(inherited.value(QStringLiteral("user")).toString(), QStringLiteral("teamuser"));
+    QCOMPARE(inherited.value(QStringLiteral("userSource")).toString(), rootGroup);
+    QCOMPARE(inherited.value(QStringLiteral("port")).toInt(), 2200);
+    QCOMPARE(inherited.value(QStringLiteral("portSource")).toString(), childGroup);
+    QCOMPARE(inherited.value(QStringLiteral("jumpHost")).toString(), QStringLiteral("bastion.example"));
+    QCOMPARE(inherited.value(QStringLiteral("identityFile")).toString(), rootIdentity);
+    QCOMPARE(inherited.value(QStringLiteral("identityFileSource")).toString(), rootGroup);
+    QCOMPARE(inherited.value(QStringLiteral("proxyType")).toString(), QStringLiteral("socks5"));
+    QCOMPARE(inherited.value(QStringLiteral("proxyHost")).toString(), QStringLiteral("socks.db.example"));
+    QCOMPARE(inherited.value(QStringLiteral("proxySource")).toString(), childGroup);
+    const auto rootProxy = resolveSshSettings(rootGroup, {}, 0, {}, QStringLiteral("db.example"));
+    QCOMPARE(rootProxy.value(QStringLiteral("proxyType")).toString(), QStringLiteral("http"));
+    QCOMPARE(rootProxy.value(QStringLiteral("proxySource")).toString(), rootGroup);
+    const auto hostProxyOverride = resolveSshSettings(childGroup, {}, 0, {}, QStringLiteral("db.example"), {}, {}, false,
+        QStringLiteral("http"), QStringLiteral("proxy.host.example"), 3128);
+    QCOMPARE(hostProxyOverride.value(QStringLiteral("proxyType")).toString(), QStringLiteral("http"));
+    QCOMPARE(hostProxyOverride.value(QStringLiteral("proxyHost")).toString(), QStringLiteral("proxy.host.example"));
+    QCOMPARE(hostProxyOverride.value(QStringLiteral("proxySource")).toString(), QStringLiteral("host override"));
+    const auto directHost = resolveSshSettings(childGroup, {}, 0, {}, QStringLiteral("db.example"), {}, {}, false,
+        {}, {}, 0, true);
+    QVERIFY(directHost.value(QStringLiteral("proxyType")).toString().isEmpty());
+    QCOMPARE(directHost.value(QStringLiteral("proxySource")).toString(), QStringLiteral("host override"));
+    const auto resetIdentity = resolveSshSettings(childGroup, {}, 0, {}, QStringLiteral("db.example"), {}, {}, true);
+    QVERIFY(resetIdentity.value(QStringLiteral("identityFile")).toString().isEmpty());
+    QCOMPARE(resetIdentity.value(QStringLiteral("identityFileSource")).toString(), QStringLiteral("host override"));
+    QCOMPARE(inherited.value(QStringLiteral("environment")).toStringList(),
+        QStringList({QStringLiteral("APP_ENV=staging"), QStringLiteral("LANG=en_US.UTF-8")}));
+    QCOMPARE(inherited.value(QStringLiteral("environmentSources")).toMap().value(QStringLiteral("APP_ENV")).toString(), childGroup);
+    const auto explicitDestinationUser = resolveSshSettings(childGroup, QStringLiteral("hostuser"), 0, {}, QStringLiteral("ops@db.example"));
+    QCOMPARE(explicitDestinationUser.value(QStringLiteral("user")).toString(), QStringLiteral("ops"));
+    QCOMPARE(explicitDestinationUser.value(QStringLiteral("userSource")).toString(), QStringLiteral("destination"));
+    QVERIFY(sshGroupPaths().contains(rootGroup));
+    QVERIFY(sshGroupPaths().contains(childGroup));
+    QVERIFY(!saveSshGroupSettings(rootGroup, {}, 0, {}, QStringLiteral("BAD KEY=value")));
+    QVERIFY(!saveSshGroupSettings(rootGroup, {}, 0, {}, {}, rootIdentity, true));
+    QVERIFY(!saveSshGroupSettings(rootGroup, {}, 0, {}, {}, {}, false, QStringLiteral("socks5"), QStringLiteral("bad host"), 1080));
+    QVERIFY(!saveSshGroupSettings(rootGroup, {}, 0, {}, {}, {}, false, QStringLiteral("http"), QStringLiteral("proxy.example"), 0));
+    QVERIFY(!saveSshGroupSettings(rootGroup, {}, 0, {}, {}, {}, false, {}, QStringLiteral("proxy.example"), 8080));
+    QVERIFY(!saveSshHost(hostName, QStringLiteral("db.example"), childGroup, {}, {}, 0, {}, {},
+        dir.filePath(QStringLiteral("missing_identity"))));
+    QVERIFY(!saveSshHost(hostName, QStringLiteral("db.example"), childGroup, {}, {}, 0, {}, QStringLiteral("BAD KEY=x")));
+    const auto groupedHosts = filterSshHosts(rootGroup, QStringLiteral("CRIT on"));
+    QVERIFY(std::ranges::any_of(groupedHosts, [&hostName](const QVariant &candidate) {
+        return candidate.toMap().value(QStringLiteral("name")).toString() == hostName;
+    }));
+    const auto wrongChild = filterSshHosts(rootGroup + QStringLiteral("/Compute"), QStringLiteral("critical"));
+    QVERIFY(std::ranges::none_of(wrongChild, [&hostName](const QVariant &candidate) {
+        return candidate.toMap().value(QStringLiteral("name")).toString() == hostName;
+    }));
+    QVERIFY(exportFile(Kind::Hosts, hostUrl));
+    QVERIFY(saveSshGroupSettings(rootGroup, QStringLiteral("stageuser"), 2223, QStringLiteral("staging-bastion.example"),
+        QStringLiteral("LANG=staging.UTF-8")));
+    QVERIFY(saveSshGroupSettings(childGroup, {}, 0, {}));
+    QVERIFY(saveSshHost(hostName, QStringLiteral("ops@db.example"), QStringLiteral("Staging/Database"), {QStringLiteral("staging")}));
+    auto hostReview = reviewImport(Kind::Hosts, hostUrl);
+    QVERIFY(hostReview.value(QStringLiteral("valid")).toBool());
+    QVariantMap hostRow;
+    for (const auto &candidate : hostReview.value(QStringLiteral("entries")).toList()) {
+        if (candidate.toMap().value(QStringLiteral("name")).toString() == hostName) hostRow = candidate.toMap();
+    }
+    QVERIFY(!hostRow.isEmpty());
+    QCOMPARE(hostRow.value(QStringLiteral("status")).toString(), QStringLiteral("conflict"));
+    QCOMPARE(hostRow.value(QStringLiteral("incomingGroupPath")).toString(), childGroup);
+    QCOMPARE(hostRow.value(QStringLiteral("existingGroupPath")).toString(), QStringLiteral("Staging/Database"));
+    const auto incomingSettings = hostRow.value(QStringLiteral("incomingConnectionSettings")).toMap();
+    QCOMPARE(incomingSettings.value(QStringLiteral("user")).toString(), QStringLiteral("ops"));
+    QCOMPARE(incomingSettings.value(QStringLiteral("port")).toInt(), 2201);
+    QCOMPARE(incomingSettings.value(QStringLiteral("jumpHost")).toString(), QStringLiteral("bastion.example"));
+    QCOMPARE(incomingSettings.value(QStringLiteral("identityFile")).toString(), hostIdentity);
+    QCOMPARE(incomingSettings.value(QStringLiteral("proxyType")).toString(), QStringLiteral("socks5"));
+    QCOMPARE(incomingSettings.value(QStringLiteral("proxyHost")).toString(), QStringLiteral("socks.db.example"));
+    QCOMPARE(incomingSettings.value(QStringLiteral("proxyPort")).toInt(), 1080);
+    QCOMPARE(incomingSettings.value(QStringLiteral("environment")).toStringList(),
+        QStringList({QStringLiteral("APP_ENV=host"), QStringLiteral("DB_ROLE=primary"), QStringLiteral("LANG=en_US.UTF-8")}));
+    QVERIFY(!importFile(Kind::Hosts, hostUrl, hostReview.value(QStringLiteral("revision")).toString(), {hostName}, false));
+    QVERIFY(importFile(Kind::Hosts, hostUrl, hostReview.value(QStringLiteral("revision")).toString(), {hostName}, true));
+    host = hostEntry();
+    QCOMPARE(host.value(QStringLiteral("groupPath")).toString(), childGroup);
+    QCOMPARE(host.value(QStringLiteral("tags")).toStringList(), QStringList({QStringLiteral("critical"), QStringLiteral("on-call")}));
+    QCOMPARE(host.value(QStringLiteral("connectionUser")).toString(), QStringLiteral("ops"));
+    QCOMPARE(host.value(QStringLiteral("connectionPort")).toInt(), 2201);
+    QCOMPARE(host.value(QStringLiteral("connectionJumpHost")).toString(), QStringLiteral("bastion.example"));
+    QCOMPARE(host.value(QStringLiteral("connectionIdentityFile")).toString(), hostIdentity);
+    QCOMPARE(host.value(QStringLiteral("connectionProxyType")).toString(), QStringLiteral("socks5"));
+    QCOMPARE(host.value(QStringLiteral("connectionProxySource")).toString(), childGroup);
+    QCOMPARE(sshGroupSettings(rootGroup).value(QStringLiteral("user")).toString(), QStringLiteral("teamuser"));
+    QCOMPARE(sshGroupSettings(childGroup).value(QStringLiteral("port")).toInt(), 2200);
+    QVERIFY(remove(Kind::Hosts, hostName));
+    QVERIFY(saveSshGroupSettings(rootGroup, {}, 0, {}));
+    QVERIFY(saveSshGroupSettings(childGroup, {}, 0, {}));
 }
 
 void TabModelTest::runbookExecutionRecovery()
@@ -2115,6 +2341,60 @@ void TabModelTest::outputWatchNamedMarks()
     const auto marks = session->marks();
     QVERIFY(!marks.isEmpty());
     QCOMPARE(marks.constLast().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Build RELEASE_42"));
+
+    QVERIFY(WorkflowStore::validWatchAction(QStringLiteral("fold-to-named-mark"), QStringLiteral("Build {1}"), {}));
+    QVERIFY(!WorkflowStore::validWatchAction(QStringLiteral("fold-to-named-mark"), QStringLiteral("Build {x}"), {}));
+    QVERIFY(!WorkflowStore::validWatchAction(QStringLiteral("fold-to-named-mark"), QStringLiteral("Build {1}"), QStringLiteral("unexpected")));
+    QVERIFY(!session->addConfiguredComposedOutputRule(QStringLiteral("Invalid folded phrase"), {QStringLiteral("FATAL")},
+        QStringLiteral("any"), false, QStringLiteral("fold-to-named-mark"), QStringLiteral("FoldBuild"), {}, false));
+    QVERIFY(!session->addConfiguredEventOutputRule(QStringLiteral("Invalid folded event"), QStringLiteral("bell"), {}, false,
+        QStringLiteral("fold-to-named-mark"), QStringLiteral("FoldBuild"), {}, false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Mark folded build output"), QStringLiteral(R"(^BUILD_FOLD_MARK: (.+)$)"), false,
+        QStringLiteral("set-named-mark"), QStringLiteral("{1}"), {}, false));
+    QVERIFY(session->addConfiguredRegexOutputRule(QStringLiteral("Fold completed build output"), QStringLiteral(R"(^FATAL: (.+)$)"), false,
+        QStringLiteral("fold-to-named-mark"), QStringLiteral("FoldBuild"), {}, false));
+    session->feed(QByteArrayLiteral("BUILD_FOLD_MARK: FoldBuild\r\n\x1b[31mcompile alpha"));
+    session->feed(QByteArrayLiteral("\x1b[0m\r\ncompile beta\r\nFATAL: fai"));
+    session->feed(QByteArrayLiteral("led\r\n"));
+
+    GhosttyQt::Frame folded;
+    QVERIFY(session->snapshot(folded));
+    QVERIFY(folded.scrollTotal > 0);
+    const auto foldRow = std::find_if(folded.foldIds.cbegin(), folded.foldIds.cend(), [](quint64 id) { return id != 0; });
+    QVERIFY(foldRow != folded.foldIds.cend());
+    const quint64 foldId = *foldRow;
+    const qsizetype foldRowIndex = std::distance(folded.foldIds.cbegin(), foldRow);
+    const auto foldedMarks = session->marks();
+    const auto foldMark = std::find_if(foldedMarks.cbegin(), foldedMarks.cend(), [](const QVariant &mark) {
+        return mark.toMap().value(QStringLiteral("name")).toString() == QLatin1String("FoldBuild");
+    });
+    QVERIFY(foldMark != foldedMarks.cend());
+    bool validMarkId{};
+    const quint64 foldMarkId = foldMark->toMap().value(QStringLiteral("id")).toString().toULongLong(&validMarkId);
+    QVERIFY(validMarkId);
+    const auto foldMarkRow = session->terminal()->historyRowForMark(foldMarkId);
+    QVERIFY(foldMarkRow.has_value());
+    QCOMPARE(folded.physicalRows.at(foldRowIndex), qint64(*foldMarkRow));
+    QVERIFY(folded.physicalScrollOffset < quint64(session->terminal()->historyGridRows()));
+    QVERIFY(folded.physicalRows.at(foldRowIndex) >= 0);
+    QVERIFY(folded.physicalRows.at(foldRowIndex) < session->terminal()->historyGridRows());
+    GhosttyQt::Frame nativeAtFoldOffset;
+    QVERIFY(session->terminal()->snapshot(nativeAtFoldOffset));
+    QCOMPARE(folded.physicalScrollOffset, nativeAtFoldOffset.scrollOffset);
+    QString summary;
+    for (const auto &row : folded.rows) for (const auto &cell : row) summary += cell.text;
+    QVERIFY(summary.contains(QStringLiteral("lines folded to FoldBuild")));
+
+    QVERIFY(session->terminal()->expandHistoryFold(foldId));
+    GhosttyQt::Frame expanded, raw;
+    QVERIFY(session->snapshot(expanded));
+    QVERIFY(session->terminal()->snapshot(raw));
+    QCOMPARE(expanded.rows, raw.rows);
+    QCOMPARE(expanded.rowWrapped, raw.rowWrapped);
+    QString restored;
+    for (const auto &row : expanded.rows) for (const auto &cell : row) restored += cell.text;
+    QVERIFY(restored.contains(QStringLiteral("compile alpha")));
+    QVERIFY(restored.contains(QStringLiteral("FATAL: failed")));
 }
 
 void TabModelTest::outputWatchInteractiveAppSetting()
@@ -2241,8 +2521,11 @@ void TabModelTest::outputWatchCommandTimelineSettings()
         QStringLiteral("visual-bell"), QStringLiteral("cursor-blink"), QStringLiteral("bold-font"),
         QStringLiteral("bold-bright-colors"), QStringLiteral("sixel-scrolls-right"),
         QStringLiteral("confirm-multiline-paste"),
+        QStringLiteral("confirm-control-code-paste"), QStringLiteral("confirm-large-paste"),
         QStringLiteral("copy-on-select"), QStringLiteral("require-ctrl-for-links"),
         QStringLiteral("prevent-idle-sleep"), QStringLiteral("allow-bracketed-paste"),
+        QStringLiteral("allow-terminal-clipboard-writes"), QStringLiteral("allow-terminal-clipboard-reads"),
+        QStringLiteral("allow-terminal-primary-reads"),
         QStringLiteral("allow-alternate-scroll"), QStringLiteral("allow-application-title"),
         QStringLiteral("allow-mouse-reporting"), QStringLiteral("allow-mouse-wheel-reporting"),
         QStringLiteral("restrict-mouse-reporting-to-alternate-screen"),
@@ -2252,6 +2535,39 @@ void TabModelTest::outputWatchCommandTimelineSettings()
         QVERIFY(session->applyOutputWatchProfileSetting(setting, true));
         QCOMPARE(session->outputWatchProfileSettings().value(setting).toBool(), true);
     }
+    auto *clipboard = QGuiApplication::clipboard();
+    const QString originalClipboardText = clipboard->text();
+    const QScopeGuard restoreClipboard{[clipboard, originalClipboardText] { clipboard->setText(originalClipboardText); }};
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-terminal-clipboard-writes"), false));
+    session->feed("\x1b]52;c;ZGVuaWVk\x07");
+    QCOMPARE(clipboard->text(), originalClipboardText);
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-terminal-clipboard-writes"), true));
+    session->feed("\x1b]52;c;YWxsb3dlZA==\x07");
+    QCOMPARE(clipboard->text(), QStringLiteral("allowed"));
+    QSignalSpy readReplies{session->terminal(), &GhosttyQt::Terminal::writeRequested};
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-terminal-clipboard-reads"), false));
+    session->feed("\x1b]52;c;?\x07");
+    QVERIFY(readReplies.isEmpty());
+    session->feed("\x1b]5522;type=read:id=denied;Lg==\x1b\\");
+    QCOMPARE(readReplies.size(), 1);
+    QVERIFY(readReplies.constFirst().constFirst().toByteArray().contains("status=EPERM"));
+    readReplies.clear();
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-terminal-clipboard-reads"), true));
+    session->feed("\x1b]52;c;?\x07");
+    QCOMPARE(readReplies.size(), 1);
+    QVERIFY(readReplies.constFirst().constFirst().toByteArray().contains(clipboard->text().toUtf8().toBase64()));
+    readReplies.clear();
+    session->feed("\x1b]5522;type=read:id=list;Lg==\x1b\\");
+    QVERIFY(!readReplies.isEmpty());
+    QByteArray formatsReply;
+    for (const auto &reply : readReplies) formatsReply += reply.constFirst().toByteArray();
+    QVERIFY(formatsReply.contains("type=read:status=OK"));
+    readReplies.clear();
+    session->setPrivatePane(true);
+    session->feed("\x1b]5522;type=read:id=private;Lg==\x1b\\");
+    QCOMPARE(readReplies.size(), 1);
+    QVERIFY(readReplies.constFirst().constFirst().toByteArray().contains("status=EPERM"));
+    session->setPrivatePane(false);
     QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("copy-on-select"), false));
     QVERIFY(session->outputWatchProfileSettings().contains(QStringLiteral("copy-on-select")));
     QCOMPARE(session->outputWatchProfileSettings().value(QStringLiteral("copy-on-select")).toBool(), false);
@@ -2278,8 +2594,10 @@ void TabModelTest::outputWatchCommandTimelineSettings()
     session->feed("\x1b]2;accepted-title\a");
     QCOMPARE(session->applicationTitle(), QStringLiteral("accepted-title"));
     QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-application-title"), false));
+    QVERIFY(!session->hasApplicationTitle());
+    QVERIFY(session->applicationTitle().isEmpty());
     session->feed("\x1b]2;suppressed-title\a");
-    QCOMPARE(session->applicationTitle(), QStringLiteral("accepted-title"));
+    QVERIFY(session->applicationTitle().isEmpty());
     QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-application-title"), true));
     session->feed("\x1b]2;resumed-title\a");
     QCOMPARE(session->applicationTitle(), QStringLiteral("resumed-title"));
@@ -5287,6 +5605,10 @@ void TabModelTest::tmuxControlPolicy()
     QCOMPARE(graphics.images.size(),1);
     QVERIFY(replay.historyText().contains(QStringLiteral("before")));
     QVERIFY(replay.historyText().contains(QStringLiteral("after")));
+    ReplayBuffer historyRange(20,2);
+    QVERIFY(historyRange.feed("zero\r\none\r\ntwo\r\nthree\r\nfour"));
+    QVERIFY(historyRange.scrollFromBottom(1));
+    QVERIFY(!historyRange.scrollFromBottom(100)); // Never clamp a historical graphics request to another viewport.
     // Wrapped Sixel and iTerm bitmaps share the native image store but must
     // not move the tmux server cursor, even if their normal protocol would.
     replay.reset();
@@ -5863,6 +6185,129 @@ void TabModelTest::workflowStoreAndDraftPolicy()
                                                      QStringLiteral("localhost"), 80);
     QVERIFY(tunnel.contains(QStringLiteral("127.0.0.1:8080:localhost:80")));
     QVERIFY(tunnel.contains(QStringLiteral("ExitOnForwardFailure=yes")));
+    QCOMPARE(WorkflowStore::sshProfileArguments(QStringLiteral("db.example"), QStringLiteral("teamuser"), 2222,
+        QStringLiteral("edge.example,core.example")),
+        (QStringList{QStringLiteral("-l"), QStringLiteral("teamuser"), QStringLiteral("-p"), QStringLiteral("2222"),
+            QStringLiteral("-J"), QStringLiteral("edge.example,core.example")}));
+    QVERIFY(WorkflowStore::sshProfileArguments(QStringLiteral("db.example"), {}, 0, QStringLiteral("edge.example,,core.example")).isEmpty());
+    QCOMPARE(WorkflowStore::sshProfileArguments(QStringLiteral("ops@db.example"), QStringLiteral("teamuser"), 2222, {}),
+        (QStringList{QStringLiteral("-p"), QStringLiteral("2222")}));
+    QCOMPARE(WorkflowStore::remoteCommand(QStringLiteral("ssh"), QStringLiteral("db.example"), 0, {}, 0,
+        QStringLiteral("teamuser"), 2222, QStringLiteral("bastion.example")),
+        (QStringList{QStringLiteral("ssh"), QStringLiteral("-l"), QStringLiteral("teamuser"), QStringLiteral("-p"),
+            QStringLiteral("2222"), QStringLiteral("-J"), QStringLiteral("bastion.example"), QStringLiteral("db.example")}));
+    QCOMPARE(WorkflowStore::remoteCommand(QStringLiteral("sftp"), QStringLiteral("db.example"), 0, {}, 0,
+        QStringLiteral("teamuser"), 2222, QStringLiteral("bastion.example")),
+        (QStringList{QStringLiteral("sftp"), QStringLiteral("-o"), QStringLiteral("User=teamuser"), QStringLiteral("-P"),
+            QStringLiteral("2222"), QStringLiteral("-o"), QStringLiteral("ProxyJump=bastion.example"), QStringLiteral("db.example")}));
+    QCOMPARE(WorkflowStore::remoteCommand(QStringLiteral("mosh"), QStringLiteral("db.example"), 0, {}, 0,
+        QStringLiteral("teamuser"), 2222, QStringLiteral("bastion.example")),
+        (QStringList{QStringLiteral("mosh"), QStringLiteral("--ssh=ssh -l teamuser -p 2222 -J bastion.example"), QStringLiteral("db.example")}));
+    const auto explicitUser = WorkflowStore::remoteCommand(QStringLiteral("ssh"), QStringLiteral("ops@db.example"), 0, {}, 0,
+        QStringLiteral("teamuser"), 2222, {});
+    QVERIFY(!explicitUser.contains(QStringLiteral("teamuser")));
+    QVERIFY(explicitUser.contains(QStringLiteral("ops@db.example")));
+    const auto reconnectProfile = WorkflowStore::reconnectingSshCommand(QStringLiteral("db.example"), QStringLiteral("teamuser"),
+        2222, QStringLiteral("bastion.example"));
+    QVERIFY(reconnectProfile.contains(QStringLiteral("-l")));
+    QVERIFY(reconnectProfile.contains(QStringLiteral("-J")));
+    QTemporaryDir identityDirectory;
+    QVERIFY(identityDirectory.isValid());
+    QFile identityFile(identityDirectory.filePath(QStringLiteral("local identity")));
+    QVERIFY(identityFile.open(QIODevice::WriteOnly));
+    QVERIFY(identityFile.write("fixture identity material") > 0);
+    identityFile.close();
+    const auto identityPath = QFileInfo(identityFile.fileName()).canonicalFilePath();
+    const auto identityArgs = WorkflowStore::sshProfileArguments(QStringLiteral("db.example"), {}, 0, {}, {}, identityPath);
+    QCOMPARE(identityArgs, (QStringList{QStringLiteral("-i"), identityPath, QStringLiteral("-o"), QStringLiteral("IdentitiesOnly=yes")}));
+    QVERIFY(WorkflowStore::sshProfileArguments(QStringLiteral("db.example"), {}, 0, {}, {},
+        identityDirectory.filePath(QStringLiteral("missing"))).isEmpty());
+    const auto identitySsh = WorkflowStore::remoteCommand(QStringLiteral("ssh"), QStringLiteral("db.example"), 0, {}, 0,
+        {}, 0, {}, {}, identityPath);
+    QVERIFY(identitySsh.contains(QStringLiteral("-i")));
+    QVERIFY(identitySsh.contains(identityPath));
+    QVERIFY(identitySsh.contains(QStringLiteral("IdentitiesOnly=yes")));
+    const auto identitySftp = WorkflowStore::remoteCommand(QStringLiteral("sftp"), QStringLiteral("db.example"), 0, {}, 0,
+        {}, 0, {}, {}, identityPath);
+    QVERIFY(identitySftp.contains(QStringLiteral("-i")));
+    QVERIFY(identitySftp.contains(identityPath));
+    const auto identityMosh = WorkflowStore::remoteCommand(QStringLiteral("mosh"), QStringLiteral("db.example"), 0, {}, 0,
+        {}, 0, {}, {}, identityPath);
+    QCOMPARE(identityMosh.at(1), QStringLiteral("--ssh='ssh' '-i' '%1' '-o' 'IdentitiesOnly=yes'").arg(identityPath));
+    const auto identityForward = WorkflowStore::remoteCommand(QStringLiteral("forward"), QStringLiteral("db.example"),
+        8080, QStringLiteral("localhost"), 80, {}, 0, {}, {}, identityPath);
+    QVERIFY(identityForward.contains(identityPath));
+    const auto identityReconnect = WorkflowStore::reconnectingSshCommand(QStringLiteral("db.example"), {}, 0, {}, {}, identityPath);
+    QVERIFY(identityReconnect.contains(identityPath));
+    if (!WorkflowStore::sshProxyHelperAvailable()) {
+        QVERIFY(WorkflowStore::sshProfileArguments(QStringLiteral("db.example"), {}, 0, {}, {}, {},
+            QStringLiteral("http"), QStringLiteral("proxy.corp.example"), 8080).isEmpty());
+        QVERIFY(WorkflowStore::reconnectingSshCommand(QStringLiteral("db.example"), {}, 0, {}, {}, {},
+            QStringLiteral("socks5"), QStringLiteral("proxy.corp.example"), 1080).isEmpty());
+    }
+    if (WorkflowStore::sshProxyHelperAvailable()) {
+        const auto httpProxy = WorkflowStore::sshProfileArguments(QStringLiteral("db.example"), {}, 0, {}, {}, {},
+            QStringLiteral("http"), QStringLiteral("proxy.corp.example"), 8080);
+        QCOMPARE(httpProxy.size(), 2);
+        QCOMPARE(httpProxy.first(), QStringLiteral("-o"));
+        QVERIFY(httpProxy.last().startsWith(QStringLiteral("ProxyCommand=")));
+        QVERIFY(httpProxy.last().contains(QStringLiteral("--kwing-internal-ssh-proxy")));
+        QVERIFY(httpProxy.last().contains(QStringLiteral("--type' 'http")));
+        QVERIFY(httpProxy.last().contains(QStringLiteral("--target-host' '%h")));
+        QVERIFY(!httpProxy.contains(QStringLiteral("-J")));
+
+        const auto chainedProxy = WorkflowStore::sshProfileArguments(QStringLiteral("db.example"), {}, 0,
+            QStringLiteral("edge.example,core.example"), {}, {}, QStringLiteral("socks5"),
+            QStringLiteral("proxy.corp.example"), 1080);
+        QCOMPARE(chainedProxy.size(), 2);
+        QVERIFY(!chainedProxy.contains(QStringLiteral("-J")));
+        QVERIFY(chainedProxy.last().contains(QStringLiteral("edge.example")));
+        QVERIFY(chainedProxy.last().contains(QStringLiteral("core.example")));
+        QVERIFY(chainedProxy.last().contains(QStringLiteral("%%%%h")));
+        QVERIFY(chainedProxy.last().contains(QStringLiteral("%%h")));
+        QVERIFY(chainedProxy.last().contains(QStringLiteral("-W")));
+
+        const auto proxySftp = WorkflowStore::remoteCommand(QStringLiteral("sftp"), QStringLiteral("db.example"),
+            0, {}, 0, {}, 0, {}, {}, {}, QStringLiteral("socks5"), QStringLiteral("proxy.corp.example"), 1080);
+        QVERIFY(proxySftp.contains(QStringLiteral("ProxyCommand=")));
+        const auto proxyMosh = WorkflowStore::remoteCommand(QStringLiteral("mosh"), QStringLiteral("db.example"),
+            0, {}, 0, {}, 0, {}, {}, {}, QStringLiteral("http"), QStringLiteral("proxy.corp.example"), 8080);
+        QVERIFY(proxyMosh.at(1).contains(QStringLiteral("--kwing-internal-ssh-proxy")));
+        const auto proxyForward = WorkflowStore::remoteCommand(QStringLiteral("forward"), QStringLiteral("db.example"),
+            8080, QStringLiteral("localhost"), 80, {}, 0, {}, {}, {}, QStringLiteral("http"),
+            QStringLiteral("proxy.corp.example"), 8080);
+        QVERIFY(proxyForward.contains(QStringLiteral("ProxyCommand=")));
+        const auto proxyReconnect = WorkflowStore::reconnectingSshCommand(QStringLiteral("db.example"), {}, 0, {}, {}, {},
+            QStringLiteral("socks5"), QStringLiteral("proxy.corp.example"), 1080);
+        QVERIFY(proxyReconnect.contains(QStringLiteral("ProxyCommand=")));
+    }
+    const QStringList sshEnvironment{QStringLiteral("APP_ENV=staging"), QStringLiteral("LABEL=green blue")};
+    QVERIFY(WorkflowStore::validSshEnvironmentRules(QStringLiteral("APP_ENV=staging\n-LANG")));
+    QVERIFY(!WorkflowStore::validSshEnvironmentRules(QStringLiteral("APP ENV=staging")));
+    QVERIFY(!WorkflowStore::validSshEnvironmentRules(QStringLiteral("APP_ENV=staging\nAPP_ENV=duplicate")));
+    QVERIFY(WorkflowStore::validSshEnvironmentRules(QStringLiteral("TERM=x")));
+    const auto sshEnvironmentArgs = WorkflowStore::sshProfileArguments(QStringLiteral("db.example"), {}, 0, {}, sshEnvironment);
+    QCOMPARE(sshEnvironmentArgs, (QStringList{QStringLiteral("-o"), QStringLiteral("SetEnv=APP_ENV=\"staging\" LABEL=\"green blue\"")}));
+    const auto sshEnvironmentCommand = WorkflowStore::remoteCommand(QStringLiteral("ssh"), QStringLiteral("db.example"),
+        0, {}, 0, {}, 0, {}, sshEnvironment);
+    QCOMPARE(sshEnvironmentCommand.count(QStringLiteral("SetEnv=APP_ENV=\"staging\" LABEL=\"green blue\"")), 1);
+    const auto sftpEnvironmentCommand = WorkflowStore::remoteCommand(QStringLiteral("sftp"), QStringLiteral("db.example"),
+        0, {}, 0, {}, 0, {}, sshEnvironment);
+    QCOMPARE(sftpEnvironmentCommand.count(QStringLiteral("SetEnv=APP_ENV=\"staging\" LABEL=\"green blue\"")), 1);
+    const auto forwardingEnvironmentCommand = WorkflowStore::remoteCommand(QStringLiteral("forward"), QStringLiteral("db.example"),
+        8080, QStringLiteral("localhost"), 80, {}, 0, {}, sshEnvironment);
+    QVERIFY(!forwardingEnvironmentCommand.contains(QStringLiteral("SetEnv=APP_ENV=\"staging\" LABEL=\"green blue\"")));
+    const auto moshEnvironmentCommand = WorkflowStore::remoteCommand(QStringLiteral("mosh"), QStringLiteral("db.example"),
+        0, {}, 0, {}, 0, {}, sshEnvironment);
+    QCOMPARE(moshEnvironmentCommand.at(1), QStringLiteral("--ssh='ssh' '-o' 'SetEnv=APP_ENV=\"staging\" LABEL=\"green blue\"'"));
+    const auto reconnectEnvironmentCommand = WorkflowStore::reconnectingSshCommand(QStringLiteral("db.example"), {}, 0, {}, sshEnvironment);
+    QVERIFY(reconnectEnvironmentCommand.contains(QStringLiteral("SetEnv=APP_ENV=\"staging\" LABEL=\"green blue\"")));
+    QVERIFY(WorkflowStore::remoteCommand(QStringLiteral("ssh"), QStringLiteral("db.example"), 0, {}, 0,
+        {}, 0, {}, {QStringLiteral("BAD KEY=value")}).isEmpty());
+    QVERIFY(WorkflowStore::remoteCommand(QStringLiteral("ssh"), QStringLiteral("db.example"), 0, {}, 0,
+        QStringLiteral("team user"), 2222, {}).isEmpty());
+    QVERIFY(WorkflowStore::remoteCommand(QStringLiteral("ssh"), QStringLiteral("db.example"), 0, {}, 0,
+        {}, 2222, QStringLiteral("-oProxyCommand=bad")).isEmpty());
     QVERIFY(WorkflowStore::remoteCommand(QStringLiteral("forward"), QStringLiteral("host"), 0, QStringLiteral("localhost"), 80).isEmpty());
     QVERIFY(WorkflowStore::remoteCommand(QStringLiteral("forward"), QStringLiteral("host"), 8080, QStringLiteral("user@host"), 80).isEmpty());
     QCOMPARE(WorkflowStore::remoteCommand(QStringLiteral("sftp"), QStringLiteral("user@2001:db8::1"), 0, {}, 0).last(),
@@ -5941,6 +6386,215 @@ void TabModelTest::sixelPreferenceAppliesToExistingSessions()
     GhosttyQt::Frame frame;
     QVERIFY(session.snapshot(frame));
     QCOMPARE(frame.cursor, QPoint(0, 2));
+
+    const QString name = QStringLiteral("Sixel cursor policy ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const LaunchSettings recipe{.command = {QStringLiteral("/bin/sh")}};
+    TerminalPresetInteraction interaction{};
+    interaction.sixelScrollsRight = 0;
+    QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2,
+                               -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, interaction));
+    QVERIFY(presets.setDefaultPreset(name));
+
+    session.feed(image);
+    QVERIFY(session.snapshot(frame));
+    QCOMPARE(frame.cursor, QPoint(3, 1)); // The preset disables the global rightward-advance setting.
+
+    interaction.sixelScrollsRight = 1;
+    QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2,
+                               -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, interaction));
+    session.feed(image);
+    QVERIFY(session.snapshot(frame));
+    QCOMPARE(frame.cursor, QPoint(0, 2)); // Editing the preset updates this existing terminal session.
+}
+
+void TabModelTest::presetApplicationTitlePolicyAppliesToLiveSessions()
+{
+    TerminalSettings settings;
+    TerminalPresets presets{&settings};
+    const QString name = QStringLiteral("Title policy ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const LaunchSettings recipe{.command = {QStringLiteral("/bin/sh")}};
+    QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2, 0, 1));
+    QVERIFY(presets.setDefaultPreset(name));
+
+    TerminalSession session{&settings, &presets};
+    QVERIFY(!session.applicationTitleChangesEnabled());
+    session.feed("\x1b]2;blocked-by-preset\a");
+    QVERIFY(!session.hasApplicationTitle());
+
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-application-title"), true));
+    QVERIFY(session.applicationTitleChangesEnabled());
+    session.feed("\x1b]2;allowed-by-watch\a");
+    QCOMPARE(session.applicationTitle(), QStringLiteral("allowed-by-watch"));
+
+    QSignalSpy titleReportSpy(&session, &Session::protocolReplyRequested);
+    session.feed("\x1b]2;bad;$(touch /tmp/pwn)&\"hi\a");
+    session.feed("\x1b[21");
+    QCOMPARE(titleReportSpy.count(), 0);
+    session.feed("t");
+    QCOMPARE(titleReportSpy.count(), 1);
+    QCOMPARE(titleReportSpy.takeFirst().at(0).toByteArray(), QByteArray("\x1b]lbad touch /tmp/pwn hi\x1b\\"));
+
+    session.feed("\x1b]2;title-before-query\a\x1b[21t");
+    QCOMPARE(titleReportSpy.count(), 1);
+    QCOMPARE(titleReportSpy.takeFirst().at(0).toByteArray(), QByteArray("\x1b]ltitle-before-query\x1b\\"));
+
+    session.feed("\x1b]2;hidden \x1b[21t query\a\x1bPignored \x1b[21t query\x1b\\");
+    QCOMPARE(titleReportSpy.count(), 0);
+    session.setPrivatePane(true);
+    session.feed("\x1b[21t");
+    QCOMPARE(titleReportSpy.count(), 0);
+    session.setPrivatePane(false);
+
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-application-title"), false));
+    QVERIFY(!session.hasApplicationTitle());
+    session.feed("\x1b]2;blocked-again\a");
+    QVERIFY(!session.hasApplicationTitle());
+
+    session.setPrivatePane(true);
+    session.setPrivatePane(false);
+    QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2, 1, 0));
+    QVERIFY(session.applicationTitleChangesEnabled());
+    session.feed("\x1b]2;allowed-after-preset-edit\a");
+    QCOMPARE(session.applicationTitle(), QStringLiteral("allowed-after-preset-edit"));
+    session.feed("\x1b[21t");
+    QCOMPARE(titleReportSpy.count(), 0);
+}
+
+void TabModelTest::presetMouseReportingPoliciesApplyToLiveSessions()
+{
+    TerminalSettings settings;
+    TerminalPresets presets{&settings};
+    const QString name = QStringLiteral("Mouse policy ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const LaunchSettings recipe{.command = {QStringLiteral("/bin/sh")}};
+    QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2, -1, -1, 0, 0, 0, 1));
+    QVERIFY(presets.setDefaultPreset(name));
+
+    TerminalSession session{&settings, &presets};
+    session.feed("\x1b[?1000h");
+    QVERIFY(!session.mouseReportingEnabled());
+    QVERIFY(!session.mouseWheelReportingEnabled());
+    QVERIFY(!session.mouseClickReportingEnabled());
+
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-reporting"), true));
+    QVERIFY(!session.mouseReportingEnabled()); // The preset's alternate-screen-only limit still applies.
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("restrict-mouse-reporting-to-alternate-screen"), false));
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-wheel-reporting"), true));
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-clicks-and-drags"), true));
+    QVERIFY(session.mouseReportingEnabled());
+    QVERIFY(session.mouseWheelReportingEnabled());
+    QVERIFY(session.mouseClickReportingEnabled());
+
+    QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2, -1, -1, 1, 1, 1, -1));
+    // Explicit per-pane policy remains above a changed preset.
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-reporting"), false));
+    QVERIFY(session.mouseReportingEnabled());
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-reporting"), true));
+    QVERIFY(session.mouseReportingEnabled());
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-wheel-reporting"), false));
+    QVERIFY(!session.mouseWheelReportingEnabled());
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-mouse-clicks-and-drags"), false));
+    QVERIFY(!session.mouseClickReportingEnabled());
+}
+
+void TabModelTest::presetAlternateScrollPoliciesApplyToLiveSessions()
+{
+    TerminalSettings settings;
+    TerminalPresets presets{&settings};
+    const QString name = QStringLiteral("Alternate scroll policy ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const LaunchSettings recipe{.command = {QStringLiteral("/bin/sh")}};
+    QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2, -1, -1,
+                               -1, -1, -1, -1, -1, 0, 0, -1, 1));
+    QVERIFY(presets.setDefaultPreset(name));
+
+    TerminalSession session{&settings, &presets};
+    QVERIFY(session.selectionAutoscrollEnabled());
+    session.feed("\x1b[?1007h");
+    QVERIFY(!session.alternateScrollEnabled());
+    QVERIFY(!session.alternateScrollHorizontalEnabled());
+
+    session.feed("\x1b[?1007l");
+    session.feed("\x1b[?1049h");
+    QVERIFY(!session.selectionAutoscrollEnabled());
+    QVERIFY(!session.alternateScrollEnabled());
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-alternate-scroll"), true));
+    QVERIFY(!session.alternateScrollEnabled()); // A pane override still requires the app mode or the preset auto policy.
+
+    QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2, -1, -1,
+                               -1, -1, -1, -1, -1, 0, 1, 0, 1));
+    QVERIFY(session.alternateScrollEnabled());
+    QVERIFY(session.alternateScrollHorizontalEnabled());
+    QVERIFY(!session.selectionAutoscrollEnabled());
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-alternate-scroll"), false));
+    QVERIFY(!session.alternateScrollEnabled());
+
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-alternate-scroll"), true));
+    session.feed("\x1b[?1007l");
+    QVERIFY(session.alternateScrollEnabled()); // Automatic mode stays active without DECSET 1007.
+    QVERIFY(session.applyOutputWatchProfileSetting(QStringLiteral("allow-alternate-scroll"), false));
+    QVERIFY(!session.alternateScrollEnabled());
+
+    session.feed("\x1b[?1049l");
+    QVERIFY(session.selectionAutoscrollEnabled());
+}
+
+void TabModelTest::presetTerminalInteractionPoliciesApplyToLiveSessions()
+{
+    TerminalSettings settings;
+    TerminalPresets presets{&settings};
+    const QString name = QStringLiteral("Interaction policy ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const LaunchSettings recipe{.command = {QStringLiteral("/bin/sh")}};
+    const TerminalPresetInteraction interaction{1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 0};
+    QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2,
+                               -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, interaction));
+    QVERIFY(presets.setDefaultPreset(name));
+
+    TerminalSession session{&settings, &presets};
+    auto *clipboard = QGuiApplication::clipboard();
+    const QString originalClipboardText = clipboard->text();
+    const QScopeGuard restoreClipboard{[clipboard, originalClipboardText] { clipboard->setText(originalClipboardText); }};
+    const auto effective = session.presetProfileSettings();
+    QCOMPARE(effective.value(QStringLiteral("show-scrollbar")).toBool(), true);
+    QCOMPARE(effective.value(QStringLiteral("auto-hide-scrollbar")).toBool(), false);
+    QCOMPARE(effective.value(QStringLiteral("visual-bell")).toBool(), true);
+    QCOMPARE(effective.value(QStringLiteral("bold-font")).toBool(), false);
+    QCOMPARE(effective.value(QStringLiteral("bold-bright-colors")).toBool(), true);
+    QCOMPARE(effective.value(QStringLiteral("sixel-scrolls-right")).toBool(), false);
+    QCOMPARE(effective.value(QStringLiteral("confirm-multiline-paste")).toBool(), true);
+    QCOMPARE(effective.value(QStringLiteral("confirm-control-code-paste")).toBool(), true);
+    QCOMPARE(effective.value(QStringLiteral("confirm-large-paste")).toBool(), false);
+    QCOMPARE(effective.value(QStringLiteral("copy-on-select")).toBool(), false);
+    QCOMPARE(effective.value(QStringLiteral("require-ctrl-for-links")).toBool(), true);
+    QCOMPARE(effective.value(QStringLiteral("allow-bracketed-paste")).toBool(), false);
+    QCOMPARE(effective.value(QStringLiteral("allow-terminal-clipboard-writes")).toBool(), false);
+    QCOMPARE(effective.value(QStringLiteral("allow-terminal-clipboard-reads")).toBool(), true);
+    QCOMPARE(effective.value(QStringLiteral("allow-terminal-primary-reads")).toBool(), true);
+    session.feed("\x1b[?2004h");
+    QVERIFY(!session.bracketedPasteEnabled());
+    session.feed("\x1b]52;c;ZGVuaWVk\x07");
+    QCOMPARE(clipboard->text(), originalClipboardText);
+
+    const TerminalPresetInteraction updated{0, 1, 0, 1, 0, 1, 0, 1, -1, 1, 1, 0, 0, 0, 1};
+    QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2,
+                               -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, updated));
+    const auto changed = session.presetProfileSettings();
+    QCOMPARE(changed.value(QStringLiteral("show-scrollbar")).toBool(), false);
+    QCOMPARE(changed.value(QStringLiteral("auto-hide-scrollbar")).toBool(), true);
+    QCOMPARE(changed.value(QStringLiteral("visual-bell")).toBool(), false);
+    QCOMPARE(changed.value(QStringLiteral("bold-font")).toBool(), true);
+    QCOMPARE(changed.value(QStringLiteral("bold-bright-colors")).toBool(), false);
+    QCOMPARE(changed.value(QStringLiteral("sixel-scrolls-right")).toBool(), true);
+    QCOMPARE(changed.value(QStringLiteral("confirm-multiline-paste")).toBool(), false);
+    QCOMPARE(changed.value(QStringLiteral("confirm-control-code-paste")).toBool(), false);
+    QCOMPARE(changed.value(QStringLiteral("confirm-large-paste")).toBool(), true);
+    QCOMPARE(changed.value(QStringLiteral("copy-on-select")).toBool(), true);
+    QCOMPARE(changed.value(QStringLiteral("allow-bracketed-paste")).toBool(), true);
+    QCOMPARE(changed.value(QStringLiteral("allow-terminal-clipboard-writes")).toBool(), true);
+    QCOMPARE(changed.value(QStringLiteral("allow-terminal-clipboard-reads")).toBool(), false);
+    QCOMPARE(changed.value(QStringLiteral("allow-terminal-primary-reads")).toBool(), false);
+    QVERIFY(session.bracketedPasteEnabled());
+    session.feed("\x1b]52;c;YWxsb3dlZA==\x07");
+    QCOMPARE(clipboard->text(), QStringLiteral("allowed"));
+    QVERIFY(!changed.contains(QStringLiteral("require-ctrl-for-links")));
 }
 
 void TabModelTest::credentialVaultPolicy()
@@ -6019,6 +6673,60 @@ void TabModelTest::liveCredentialVault()
     QVERIFY(account.ok);QCOMPARE(account.secret,synthetic);
     QVERIFY(CredentialVault::operateScoped(Mode::Remove,scope,label,{},2400).ok);
     QVERIFY(!CredentialVault::operateScoped(Mode::Read,scope,label,{},2400).ok);
+}
+
+void TabModelTest::sshProxyHttpHandshake()
+{
+    QTcpServer proxy;
+    QVERIFY(proxy.listen(QHostAddress::LocalHost, 0));
+    QProcess helper;
+    helper.setProcessChannelMode(QProcess::MergedChannels);
+    helper.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--kwing-internal-ssh-proxy"),
+        QStringLiteral("--type"), QStringLiteral("http"), QStringLiteral("--proxy-host"), QStringLiteral("127.0.0.1"),
+        QStringLiteral("--proxy-port"), QString::number(proxy.serverPort()), QStringLiteral("--target-host"),
+        QStringLiteral("target.example"), QStringLiteral("--target-port"), QStringLiteral("22")});
+    QVERIFY(helper.waitForStarted(5000));
+    QTRY_VERIFY_WITH_TIMEOUT(proxy.hasPendingConnections(), 5000);
+    auto *peer = proxy.nextPendingConnection();
+    QVERIFY(peer);
+    QTRY_VERIFY_WITH_TIMEOUT(peer->bytesAvailable() > 0 || peer->waitForReadyRead(100), 5000);
+    const auto request = peer->readAll();
+    QVERIFY(request.startsWith(QByteArrayLiteral("CONNECT target.example:22 HTTP/1.1\r\n")));
+    QVERIFY(request.contains(QByteArrayLiteral("Host: target.example:22\r\n")));
+    peer->write(QByteArrayLiteral("HTTP/1.1 200 Connection Established\r\n\r\n"));
+    QVERIFY(peer->waitForBytesWritten(5000));
+    peer->disconnectFromHost();
+    QVERIFY(helper.waitForFinished(5000));
+    QCOMPARE(helper.exitCode(), 0);
+    peer->deleteLater();
+}
+
+void TabModelTest::sshProxySocksHandshake()
+{
+    QTcpServer proxy;
+    QVERIFY(proxy.listen(QHostAddress::LocalHost, 0));
+    QProcess helper;
+    helper.setProcessChannelMode(QProcess::MergedChannels);
+    helper.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--kwing-internal-ssh-proxy"),
+        QStringLiteral("--type"), QStringLiteral("socks5"), QStringLiteral("--proxy-host"), QStringLiteral("127.0.0.1"),
+        QStringLiteral("--proxy-port"), QString::number(proxy.serverPort()), QStringLiteral("--target-host"),
+        QStringLiteral("db.example"), QStringLiteral("--target-port"), QStringLiteral("2222")});
+    QVERIFY(helper.waitForStarted(5000));
+    QTRY_VERIFY_WITH_TIMEOUT(proxy.hasPendingConnections(), 5000);
+    auto *peer = proxy.nextPendingConnection();
+    QVERIFY(peer);
+    QTRY_VERIFY_WITH_TIMEOUT(peer->bytesAvailable() >= 3 || peer->waitForReadyRead(100), 5000);
+    QCOMPARE(peer->read(3), QByteArray::fromHex("050100"));
+    peer->write(QByteArray::fromHex("0500"));
+    QVERIFY(peer->waitForBytesWritten(5000));
+    QTRY_VERIFY_WITH_TIMEOUT(peer->bytesAvailable() >= 17 || peer->waitForReadyRead(100), 5000);
+    QCOMPARE(peer->read(17), QByteArray::fromHex("050100030a64622e6578616d706c6508ae"));
+    peer->write(QByteArray::fromHex("050000017f0000010000"));
+    QVERIFY(peer->waitForBytesWritten(5000));
+    peer->disconnectFromHost();
+    QVERIFY(helper.waitForFinished(5000));
+    QCOMPARE(helper.exitCode(), 0);
+    peer->deleteLater();
 }
 
 void TabModelTest::sshAgentPolicy()
@@ -6727,6 +7435,9 @@ void TabModelTest::managedTunnelLifecycle()
 socket=
 control=
 spec=
+if [ -n "$KWI_TUNNEL_ARGS_LOG" ]; then
+    case "$*" in *"-O forward"*) ;; *) printf '%s\n' "$@" > "$KWI_TUNNEL_ARGS_LOG";; esac
+fi
 while [ "$#" -gt 0 ]; do
     case "$1" in
         -S) shift; socket="$1";;
@@ -6763,6 +7474,32 @@ exec /bin/sleep 60
     QVERIFY(manager.stop(id));
     QTRY_COMPARE_WITH_TIMEOUT(manager.activeCount(), 0, 5000);
     QVERIFY(manager.forget(id));
+    const auto argsLog = fixture.filePath(QStringLiteral("ssh-args.txt"));
+    const auto oldArgsLog = qgetenv("KWI_TUNNEL_ARGS_LOG");
+    const auto restoreArgsLog = qScopeGuard([oldArgsLog] {
+        if (oldArgsLog.isEmpty()) qunsetenv("KWI_TUNNEL_ARGS_LOG");
+        else qputenv("KWI_TUNNEL_ARGS_LOG", oldArgsLog);
+    });
+    QFile managedIdentity(fixture.filePath(QStringLiteral("managed identity")));
+    QVERIFY(managedIdentity.open(QIODevice::WriteOnly));
+    QVERIFY(managedIdentity.write("fixture key") > 0);
+    managedIdentity.close();
+    const auto managedIdentityPath = QFileInfo(managedIdentity.fileName()).canonicalFilePath();
+    qputenv("KWI_TUNNEL_ARGS_LOG", argsLog.toUtf8());
+    QVERIFY(manager.startWithReconnect(QStringLiteral("local"), QStringLiteral("fixture"), 2222,
+        QStringLiteral("localhost"), 80, false, false, QStringLiteral("routeuser"), 2202,
+        QStringLiteral("edge.example,core.example"), managedIdentityPath));
+    QTRY_VERIFY_WITH_TIMEOUT(manager.entries().first().toMap().value(QStringLiteral("established")).toBool(), 5000);
+    QFile loggedArgs(argsLog);
+    QVERIFY(loggedArgs.open(QIODevice::ReadOnly));
+    const auto argsText = QString::fromUtf8(loggedArgs.readAll());
+    QVERIFY(argsText.contains(QStringLiteral("-l\nrouteuser\n")));
+    QVERIFY(argsText.contains(QStringLiteral("-p\n2202\n")));
+    QVERIFY(argsText.contains(QStringLiteral("-J\nedge.example,core.example\n")));
+    QVERIFY(argsText.contains(QStringLiteral("-i\n%1\n-o\nIdentitiesOnly=yes\n").arg(managedIdentityPath)));
+    QVERIFY(manager.stop(manager.entries().first().toMap().value(QStringLiteral("id")).toString()));
+    QTRY_COMPARE_WITH_TIMEOUT(manager.activeCount(), 0, 5000);
+    QVERIFY(manager.forget(manager.entries().first().toMap().value(QStringLiteral("id")).toString()));
     QVERIFY(manager.start(QStringLiteral("local"), QStringLiteral("fixture"), 9999, QStringLiteral("localhost"), 80, false));
     QTRY_COMPARE_WITH_TIMEOUT(manager.activeCount(), 0, 5000);
     const auto failed = manager.entries().first().toMap();
@@ -7406,6 +8143,10 @@ void TabModelTest::transfersRunningPane()
 
 int main(int argc, char **argv)
 {
+    if (argc > 1 && std::strcmp(argv[1], "--kwing-internal-ssh-proxy") == 0) {
+        QCoreApplication application{argc, argv};
+        return SshProxyHelper::run(application.arguments());
+    }
     const bool crashRecoveryChild = argc >= 4 && QString::fromLocal8Bit(argv[1]) == QLatin1String("--write-crash-workspace");
     QTemporaryDir configuration{QDir{QDir::tempPath()}.canonicalPath() + QStringLiteral("/sessionmodeltest-XXXXXX")};
 

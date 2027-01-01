@@ -39,6 +39,7 @@ Q_SIGNALS:
     void canFindNextChanged();
     void contextMenuRequested(const QPoint &globalPosition, const QUrl &link);
     void multilinePasteRequested(Kwi::Session *origin, const QString &text);
+    void pasteConfirmationRequested(Kwi::Session *origin, const QString &text, bool multiline, bool controlCodes, bool large);
     void linkActivated(const QUrl &url);
 
     /** NOTE: Direct, synchronous connection only! */

@@ -1460,7 +1460,7 @@ Kirigami.AbstractApplicationWindow {
             [root.windowActions?.saveOutputAction, KI18n.i18nc("@info", "Save complete retained text or choose structured JSON Lines with an export-time timestamp and ordered text chunks. Select text and use Save Selected Text As to export only that reviewed selection. Times are export times, not historical command times. Use Print Selected Text for a native print review of the non-private selection."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.recordingsAction, KI18n.i18nc("@info", "Explicitly start recording incoming output only. Pause or stop at any time. Review styled graphical playback or accessible text in a standalone viewer with adjustable speed and no attached PTY. Separately start a timestamped log to preserve UTC receipt times and new incoming bytes for JSON Lines export. Select up to eight segments for bounded rotation and export the listed consecutive saved segments together. Output may contain secrets, so recordings stay local."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.paneMarksAction, KI18n.i18nc("@info", "Mark the selected text's starting row or the viewport's top row, name it and add a note. Positions can expire. A process-exit watch retains the pane on a matching result; it is not a per-command watch."), "workspace-tools.md#output-local-files-and-portability"],
-            [root.windowActions?.outputWatchesAction, KI18n.i18nc("@info", "Watch bounded output matches and session events, including shell commands, OSC and DCS/APC/PM/SOS strings, directory changes, foreground jobs, idle, bells, notifications and progress. Long-running command watches can filter by command name; command-finished/failed events can filter success, failure, unknown status or an exact exit code. Rules can post notifications or user-authored in-window alerts, request native window attention without activating the window, buffer typed input per pane and send the exact bytes when buffering stops, ring the bell, set title/status/tab color, add marks or variables, highlight or restyle matched text, create hyperlinks, annotate output, open the credential vault for a private reviewed paste, capture output, or prepare text for explicit review before insertion without Enter; start one local session coprocess that can return bytes through normal pane input safeguards, with silent mode diverting incoming output from the visible terminal; set program marks, command failure/completion alerts, activity/silence monitors, read-only input, idle-sleep inhibition while a foreground job is busy, or whether text watches inspect alternate-screen apps. Event watches remain active when alternate-screen text watches are off. Set Profile Setting uses a searchable, category-labeled picker for program marks, command alerts, activity/silence monitoring, read-only input, desktop idle inhibition during foreground jobs, alternate-screen text-watch inspection, metadata-only command-timeline tracking, separate command-text/output capture, and terminal checkbox overrides for scrollbar visibility/auto-hide, visual bell, cursor blink, bold font and bright bold colors, Sixel rightward scrolling, multiline-paste confirmation, copy-on-select, link-click modifiers, alternate-mouse-scroll, application-title, mouse-reporting and separate mouse-wheel, click/drag and alternate-screen-only permissions, and application-controlled bracketed-paste framing for approved clipboard pastes. Alternate scroll follows the application mode by default; turning off application title changes suppresses subsequent terminal title messages while manual kwiNG titles remain separate. Mouse reporting follows app-requested modes unless disabled per pane. Separate settings control wheel and click/drag delivery, and an optional alternate-screen restriction suppresses mouse reports outside full-screen apps. Turning alternate mouse scroll off suppresses its wheel-to-arrow conversion while preserving other scroll and mouse-reporting behavior. Turning that setting off suppresses framing but keeps paste sanitization, multiline confirmation, read-only and target checks. Capture changes apply at shell command boundaries; turning capture off erases unfinished active command data, and captured text or output can contain secrets. Idle inhibition is released when the job ends, the setting turns off, the pane becomes private, or the session ends; desktops without the freedesktop idle-inhibit service ignore the request. The setting never changes saved application preferences. It also overrides all seven desktop-notification categories and focused-pane delivery per session, falling back to saved application policy until set. The alert queue holds eight pending messages and reports overflow; live-pane alerts close on privacy or pane removal, while session-ended alerts remain one-shot. Review captures before exporting a local snapshot. Move rules to set priority and stop lower-priority actions. Recipes store definitions only; private mode and session exit clear runtime watch data."), "workspace-tools.md#output-local-files-and-portability"],
+            [root.windowActions?.outputWatchesAction, KI18n.i18nc("@info", "Watch bounded output matches and session events, including shell commands, OSC and DCS/APC/PM/SOS strings, directory changes, foreground jobs, idle, bells, notifications and progress. Long-running command watches can filter by command name; command-finished/failed events can filter success, failure, unknown status or an exact exit code. Rules can post notifications or user-authored in-window alerts, request native window attention without activating the window, buffer typed input per pane and send the exact bytes when buffering stops, ring the bell, set title/status/tab color, add marks or variables, highlight or restyle matched text, create hyperlinks, annotate output, open the credential vault for a private reviewed paste, capture output, or prepare text for explicit review before insertion without Enter; start one local session coprocess that can return bytes through normal pane input safeguards, with silent mode diverting incoming output from the visible terminal; set program marks, command failure/completion alerts, activity/silence monitors, read-only input, idle-sleep inhibition while a foreground job is busy, or whether text watches inspect alternate-screen apps. Event watches remain active when alternate-screen text watches are off. Set Profile Setting uses a searchable, category-labeled picker for program marks, command alerts, activity/silence monitoring, read-only input, desktop idle inhibition during foreground jobs, alternate-screen text-watch inspection, metadata-only command-timeline tracking, separate command-text/output capture, and terminal checkbox overrides for scrollbar visibility/auto-hide, visual bell, cursor blink, bold font and bright bold colors, Sixel rightward scrolling, multiline-paste confirmation, copy-on-select, link-click modifiers, alternate-mouse-scroll, application-title, mouse-reporting and separate mouse-wheel, click/drag and alternate-screen-only permissions, application-controlled bracketed-paste framing for approved clipboard pastes, plus terminal clipboard-write permissions. Alternate scroll follows the application mode by default; turning off application title changes suppresses subsequent terminal title messages while manual kwiNG titles remain separate. Mouse reporting follows app-requested modes unless disabled per pane. Separate settings control wheel and click/drag delivery, and an optional alternate-screen restriction suppresses mouse reports outside full-screen apps. Turning alternate mouse scroll off suppresses its wheel-to-arrow conversion while preserving other scroll and mouse-reporting behavior. Turning that setting off suppresses framing but keeps paste sanitization, multiline confirmation, read-only and target checks. Capture changes apply at shell command boundaries; turning capture off erases unfinished active command data, and captured text or output can contain secrets. Idle inhibition is released when the job ends, the setting turns off, the pane becomes private, or the session ends; desktops without the freedesktop idle-inhibit service ignore the request. The setting never changes saved application preferences. It also overrides all seven desktop-notification categories and focused-pane delivery per session, falling back to saved application policy until set. The alert queue holds eight pending messages and reports overflow; live-pane alerts close on privacy or pane removal, while session-ended alerts remain one-shot. Review captures before exporting a local snapshot. Move rules to set priority and stop lower-priority actions. Recipes store definitions only; private mode and session exit clear runtime watch data."), "workspace-tools.md#output-local-files-and-portability"],
             [root.windowActions?.sessionShareAction, KI18n.i18nc("@info","Share the current graphical viewport with up to eight separately invited peers. For remote guests, first establish an authenticated SSH forward. Retained history is opt-in. Independently grant draft suggestions, revoke guests or pause the stream; resume only after reviewing the viewport. No remote keyboard control."), "workspace-tools.md#secure-session-sharing"],
             [root.windowActions?.projectToolsAction, KI18n.i18nc("@info","Discover Git worktrees, project issues, tmux, Screen and Zellij sessions. In tmux Control Workspace, review the live layout and explicitly enable direct input for one pane; copy mode has separate controls. Choose the exact provider account, resource or container for cloud sessions and logs. Review signed sandboxed extensions and their one-time proposed actions. Native and web console availability depends on installed providers."), "workspace-tools.md#projects-consoles-and-extensions"],
             [root.windowActions?.teamTransferAction, KI18n.i18nc("@info","Review and encrypt presets, layouts, snippets and hosts for sharing. Synchronize eligible launch profiles continuously across devices through a folder or your HTTPS relay account; recover missing profiles and review conflicting edits. Remember credentials only through the native keychain. Local credentials, environment and profile deletion do not propagate."), "workspace-tools.md#continuous-encrypted-profile-synchronization"],
@@ -3745,13 +3745,16 @@ Kirigami.AbstractApplicationWindow {
 
                 onClosePaneRequested: session => root.sessionModel.closePane(session)
                 onPaneMenuRequested: position => (paneMenuLoader.load() as Controls.Menu).popup(workspace, position.x, position.y)
-                onMultilinePasteRequested: (origin, text) => {
+                onPasteConfirmationRequested: (origin, text, multiline, controlCodes, large) => {
                     const pasteDialog = pasteLoader.load() as PasteDialog;
                     if (pasteDialog.visible || origin !== root.currentSession) return;
                     pasteDialog.targetSession = origin;
                     pasteDialog.reviewedContext = origin.contextRevision;
                     pasteDialog.reviewedMode = origin.pasteContext();
                     pasteDialog.pasteContent = text;
+                    pasteDialog.multiline = multiline;
+                    pasteDialog.controlCodes = controlCodes;
+                    pasteDialog.large = large;
                     pasteDialog.open();
                 }
 
@@ -4222,9 +4225,13 @@ Kirigami.AbstractApplicationWindow {
         property string reviewedContext
         property string reviewedMode
         property string pasteContent
+        property bool multiline: false
+        property bool controlCodes: false
+        property bool large: false
         property int page: 0
         property bool stripEnding: false
-        readonly property string approved: stripEnding ? pasteContent.replace(/[\r\n]+$/, "") : pasteContent
+        readonly property string approved: targetSession
+            ? targetSession.sanitizedPasteText(stripEnding ? pasteContent.replace(/[\r\n]+$/, "") : pasteContent) : ""
         readonly property int pageSize: 8192
         readonly property int pages: Math.max(1, Math.ceil(approved.length / pageSize))
         readonly property int lineCount: approved.length ? (approved.match(/\r\n|[\n\r]/g) ?? []).length + (/([\r\n])$/.test(approved) ? 0 : 1) : 0
@@ -4243,7 +4250,7 @@ Kirigami.AbstractApplicationWindow {
         contentBottomPadding: Kirigami.Units.smallSpacing
         closePolicy: Controls.Popup.CloseOnEscape
         dialogType: Kirigami.PromptDialog.Warning
-        title: KI18n.i18nc("@title:window", "Paste Multiple Lines?")
+        title: KI18n.i18nc("@title:window", "Review Paste")
         footer: PromptDialogFooter {
             id: pasteDialogFooter
 
@@ -4260,7 +4267,8 @@ Kirigami.AbstractApplicationWindow {
             leadingComponent: Controls.CheckBox {
                 objectName: "pasteDoNotAskAgain"
                 text: KI18n.i18nc("@option:check", "Do not ask again")
-                visible: !pasteDialog.targetSession?.privilegeBoundary
+                visible: pasteDialog.multiline && !pasteDialog.controlCodes && !pasteDialog.large
+                    && !pasteDialog.targetSession?.privilegeBoundary
                 enabled: !root.appSettings.isConfirmMultilinePasteImmutable
                 checked: pasteDialog.doNotAskAgain
 
@@ -4280,6 +4288,16 @@ Kirigami.AbstractApplicationWindow {
                     + " " + KI18n.i18ncp("@info", "%1 line.", "%1 lines.", pasteDialog.lineCount)
                 maximumLineCount: 3
                 elide: Text.ElideMiddle
+                wrapMode: Text.WordWrap
+            }
+
+            Controls.Label {
+                Layout.fillWidth: true
+                visible: pasteDialog.controlCodes || pasteDialog.large
+                textFormat: Text.PlainText
+                text: [pasteDialog.controlCodes ? KI18n.i18nc("@info", "Terminal control characters will be removed before pasting.") : "",
+                    pasteDialog.large ? KI18n.i18nc("@info", "This paste is larger than 16 KiB and may take time to process.") : ""]
+                    .filter(reason => reason.length > 0).join(" ")
                 wrapMode: Text.WordWrap
             }
 
@@ -4364,11 +4382,17 @@ Kirigami.AbstractApplicationWindow {
             }
 
             pasteContent = "";
+            multiline = false;
+            controlCodes = false;
+            large = false;
             targetSession = null;
         }
 
         onRejected: {
             pasteContent = "";
+            multiline = false;
+            controlCodes = false;
+            large = false;
             targetSession = null;
         }
     }

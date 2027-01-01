@@ -91,6 +91,87 @@ qreal PresetEditor::backgroundOpacity() const
     return m_backgroundOpacity;
 }
 
+QString PresetEditor::cursorStyle() const
+{
+    return m_cursorStyle;
+}
+
+int PresetEditor::cursorBlinking() const
+{
+    return m_cursorBlinking;
+}
+
+int PresetEditor::scrollbackLines() const
+{
+    return m_scrollbackLines;
+}
+
+int PresetEditor::applicationTitleChanges() const
+{
+    return m_applicationTitleChanges;
+}
+
+int PresetEditor::titleReporting() const
+{
+    return m_titleReporting;
+}
+
+int PresetEditor::mouseReporting() const
+{
+    return m_mouseReporting;
+}
+
+int PresetEditor::mouseWheelReporting() const
+{
+    return m_mouseWheelReporting;
+}
+
+int PresetEditor::mouseClickReporting() const
+{
+    return m_mouseClickReporting;
+}
+
+int PresetEditor::mouseAlternateScreenOnly() const
+{
+    return m_mouseAlternateScreenOnly;
+}
+
+int PresetEditor::alternateScroll() const
+{
+    return m_alternateScroll;
+}
+
+int PresetEditor::automaticAlternateScroll() const
+{
+    return m_automaticAlternateScroll;
+}
+
+int PresetEditor::restrictAlternateScrollToVertical() const
+{
+    return m_restrictAlternateScrollToVertical;
+}
+
+int PresetEditor::disableAlternateScreenDragAutoscroll() const
+{
+    return m_disableAlternateScreenDragAutoscroll;
+}
+
+int PresetEditor::showScrollbar() const { return m_showScrollbar; }
+int PresetEditor::autoHideScrollbar() const { return m_autoHideScrollbar; }
+int PresetEditor::visualBell() const { return m_visualBell; }
+int PresetEditor::boldFont() const { return m_boldFont; }
+int PresetEditor::boldBrightColors() const { return m_boldBrightColors; }
+int PresetEditor::sixelScrollsRight() const { return m_sixelScrollsRight; }
+int PresetEditor::confirmMultilinePaste() const { return m_confirmMultilinePaste; }
+int PresetEditor::copyOnSelect() const { return m_copyOnSelect; }
+int PresetEditor::requireCtrlForLinks() const { return m_requireCtrlForLinks; }
+int PresetEditor::allowBracketedPaste() const { return m_allowBracketedPaste; }
+int PresetEditor::allowTerminalClipboardWrites() const { return m_allowTerminalClipboardWrites; }
+int PresetEditor::allowTerminalClipboardReads() const { return m_allowTerminalClipboardReads; }
+int PresetEditor::allowTerminalPrimaryReads() const { return m_allowTerminalPrimaryReads; }
+int PresetEditor::confirmControlCodePaste() const { return m_confirmControlCodePaste; }
+int PresetEditor::confirmLargePaste() const { return m_confirmLargePaste; }
+
 QVariantList PresetEditor::environmentEntries() const
 {
     QVariantList entries{};
@@ -127,7 +208,25 @@ bool PresetEditor::isDirty() const
         || m_environment != m_savedEnvironment || m_colorScheme != m_savedColorScheme
         || m_lightColorScheme != m_savedLightColorScheme || m_darkColorScheme != m_savedDarkColorScheme || m_fontFamily != m_savedFontFamily
         || !qFuzzyCompare(m_fontPointSize + 1, m_savedFontPointSize + 1)
-        || !qFuzzyCompare(m_backgroundOpacity + 2, m_savedBackgroundOpacity + 2);
+        || !qFuzzyCompare(m_backgroundOpacity + 2, m_savedBackgroundOpacity + 2)
+        || m_cursorStyle != m_savedCursorStyle || m_cursorBlinking != m_savedCursorBlinking
+        || m_scrollbackLines != m_savedScrollbackLines || m_applicationTitleChanges != m_savedApplicationTitleChanges
+        || m_titleReporting != m_savedTitleReporting || m_mouseReporting != m_savedMouseReporting
+        || m_mouseWheelReporting != m_savedMouseWheelReporting || m_mouseClickReporting != m_savedMouseClickReporting
+        || m_mouseAlternateScreenOnly != m_savedMouseAlternateScreenOnly || m_alternateScroll != m_savedAlternateScroll
+        || m_automaticAlternateScroll != m_savedAutomaticAlternateScroll
+        || m_restrictAlternateScrollToVertical != m_savedRestrictAlternateScrollToVertical
+        || m_disableAlternateScreenDragAutoscroll != m_savedDisableAlternateScreenDragAutoscroll
+        || m_showScrollbar != m_savedShowScrollbar || m_autoHideScrollbar != m_savedAutoHideScrollbar
+        || m_visualBell != m_savedVisualBell || m_boldFont != m_savedBoldFont || m_boldBrightColors != m_savedBoldBrightColors
+        || m_sixelScrollsRight != m_savedSixelScrollsRight || m_confirmMultilinePaste != m_savedConfirmMultilinePaste
+        || m_copyOnSelect != m_savedCopyOnSelect || m_requireCtrlForLinks != m_savedRequireCtrlForLinks
+        || m_allowBracketedPaste != m_savedAllowBracketedPaste
+        || m_allowTerminalClipboardWrites != m_savedAllowTerminalClipboardWrites
+        || m_allowTerminalClipboardReads != m_savedAllowTerminalClipboardReads
+        || m_allowTerminalPrimaryReads != m_savedAllowTerminalPrimaryReads
+        || m_confirmControlCodePaste != m_savedConfirmControlCodePaste
+        || m_confirmLargePaste != m_savedConfirmLargePaste;
 }
 
 bool PresetEditor::setError(const QString &error)
@@ -249,6 +348,152 @@ void PresetEditor::setBackgroundOpacity(qreal newBackgroundOpacity)
     }
 }
 
+void PresetEditor::setCursorStyle(const QString &newCursorStyle)
+{
+    if (!newCursorStyle.isEmpty() && newCursorStyle != QLatin1String("block") && newCursorStyle != QLatin1String("beam")
+        && newCursorStyle != QLatin1String("underline")) return;
+    if (m_cursorStyle != newCursorStyle) {
+        m_cursorStyle = newCursorStyle;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setCursorBlinking(int newCursorBlinking)
+{
+    if (newCursorBlinking < -1 || newCursorBlinking > 1) return;
+    if (m_cursorBlinking != newCursorBlinking) {
+        m_cursorBlinking = newCursorBlinking;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setScrollbackLines(int newScrollbackLines)
+{
+    if (newScrollbackLines < -2 || newScrollbackLines > 100000) return;
+    if (m_scrollbackLines != newScrollbackLines) {
+        m_scrollbackLines = newScrollbackLines;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setApplicationTitleChanges(int value)
+{
+    if (value < -1 || value > 1) return;
+    if (m_applicationTitleChanges != value) {
+        m_applicationTitleChanges = value;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setTitleReporting(int value)
+{
+    if (value < -1 || value > 1) return;
+    if (m_titleReporting != value) {
+        m_titleReporting = value;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setMouseReporting(int value)
+{
+    if (value < -1 || value > 1) return;
+    if (m_mouseReporting != value) {
+        m_mouseReporting = value;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setMouseWheelReporting(int value)
+{
+    if (value < -1 || value > 1) return;
+    if (m_mouseWheelReporting != value) {
+        m_mouseWheelReporting = value;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setMouseClickReporting(int value)
+{
+    if (value < -1 || value > 1) return;
+    if (m_mouseClickReporting != value) {
+        m_mouseClickReporting = value;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setMouseAlternateScreenOnly(int value)
+{
+    if (value < -1 || value > 1) return;
+    if (m_mouseAlternateScreenOnly != value) {
+        m_mouseAlternateScreenOnly = value;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setAlternateScroll(int value)
+{
+    if (value < -1 || value > 1) return;
+    beginEdit();
+    if (m_alternateScroll != value) {
+        m_alternateScroll = value;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setAutomaticAlternateScroll(int value)
+{
+    if (value < -1 || value > 1) return;
+    beginEdit();
+    if (m_automaticAlternateScroll != value) {
+        m_automaticAlternateScroll = value;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setRestrictAlternateScrollToVertical(int value)
+{
+    if (value < -1 || value > 1) return;
+    beginEdit();
+    if (m_restrictAlternateScrollToVertical != value) {
+        m_restrictAlternateScrollToVertical = value;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setDisableAlternateScreenDragAutoscroll(int value)
+{
+    if (value < -1 || value > 1) return;
+    beginEdit();
+    if (m_disableAlternateScreenDragAutoscroll != value) {
+        m_disableAlternateScreenDragAutoscroll = value;
+        Q_EMIT changed();
+    }
+}
+
+void PresetEditor::setInteractionPolicy(int &field, int value)
+{
+    if (value < -1 || value > 1 || field == value) return;
+    beginEdit();
+    field = value;
+    Q_EMIT changed();
+}
+
+void PresetEditor::setShowScrollbar(int value) { setInteractionPolicy(m_showScrollbar, value); }
+void PresetEditor::setAutoHideScrollbar(int value) { setInteractionPolicy(m_autoHideScrollbar, value); }
+void PresetEditor::setVisualBell(int value) { setInteractionPolicy(m_visualBell, value); }
+void PresetEditor::setBoldFont(int value) { setInteractionPolicy(m_boldFont, value); }
+void PresetEditor::setBoldBrightColors(int value) { setInteractionPolicy(m_boldBrightColors, value); }
+void PresetEditor::setSixelScrollsRight(int value) { setInteractionPolicy(m_sixelScrollsRight, value); }
+void PresetEditor::setConfirmMultilinePaste(int value) { setInteractionPolicy(m_confirmMultilinePaste, value); }
+void PresetEditor::setCopyOnSelect(int value) { setInteractionPolicy(m_copyOnSelect, value); }
+void PresetEditor::setRequireCtrlForLinks(int value) { setInteractionPolicy(m_requireCtrlForLinks, value); }
+void PresetEditor::setAllowBracketedPaste(int value) { setInteractionPolicy(m_allowBracketedPaste, value); }
+void PresetEditor::setAllowTerminalClipboardWrites(int value) { setInteractionPolicy(m_allowTerminalClipboardWrites, value); }
+void PresetEditor::setAllowTerminalClipboardReads(int value) { setInteractionPolicy(m_allowTerminalClipboardReads, value); }
+void PresetEditor::setAllowTerminalPrimaryReads(int value) { setInteractionPolicy(m_allowTerminalPrimaryReads, value); }
+void PresetEditor::setConfirmControlCodePaste(int value) { setInteractionPolicy(m_confirmControlCodePaste, value); }
+void PresetEditor::setConfirmLargePaste(int value) { setInteractionPolicy(m_confirmLargePaste, value); }
+
 void PresetEditor::setDirectoryUrl(const QUrl &url)
 {
     if (url.isLocalFile()) {
@@ -365,6 +610,62 @@ void PresetEditor::loadValues(const QString &presetName)
     m_savedFontPointSize = m_fontPointSize;
     m_backgroundOpacity = preset->backgroundOpacity;
     m_savedBackgroundOpacity = m_backgroundOpacity;
+    m_cursorStyle = preset->cursorStyle;
+    m_savedCursorStyle = m_cursorStyle;
+    m_cursorBlinking = preset->cursorBlinking;
+    m_savedCursorBlinking = m_cursorBlinking;
+    m_scrollbackLines = preset->scrollbackLines;
+    m_savedScrollbackLines = m_scrollbackLines;
+    m_applicationTitleChanges = preset->applicationTitleChanges;
+    m_savedApplicationTitleChanges = m_applicationTitleChanges;
+    m_titleReporting = preset->titleReporting;
+    m_savedTitleReporting = m_titleReporting;
+    m_mouseReporting = preset->mouseReporting;
+    m_savedMouseReporting = m_mouseReporting;
+    m_mouseWheelReporting = preset->mouseWheelReporting;
+    m_savedMouseWheelReporting = m_mouseWheelReporting;
+    m_mouseClickReporting = preset->mouseClickReporting;
+    m_savedMouseClickReporting = m_mouseClickReporting;
+    m_mouseAlternateScreenOnly = preset->mouseAlternateScreenOnly;
+    m_savedMouseAlternateScreenOnly = m_mouseAlternateScreenOnly;
+    m_alternateScroll = preset->alternateScroll;
+    m_savedAlternateScroll = m_alternateScroll;
+    m_automaticAlternateScroll = preset->automaticAlternateScroll;
+    m_savedAutomaticAlternateScroll = m_automaticAlternateScroll;
+    m_restrictAlternateScrollToVertical = preset->restrictAlternateScrollToVertical;
+    m_savedRestrictAlternateScrollToVertical = m_restrictAlternateScrollToVertical;
+    m_disableAlternateScreenDragAutoscroll = preset->disableAlternateScreenDragAutoscroll;
+    m_savedDisableAlternateScreenDragAutoscroll = m_disableAlternateScreenDragAutoscroll;
+    m_showScrollbar = preset->interaction.showScrollbar;
+    m_savedShowScrollbar = m_showScrollbar;
+    m_autoHideScrollbar = preset->interaction.autoHideScrollbar;
+    m_savedAutoHideScrollbar = m_autoHideScrollbar;
+    m_visualBell = preset->interaction.visualBell;
+    m_savedVisualBell = m_visualBell;
+    m_boldFont = preset->interaction.boldFont;
+    m_savedBoldFont = m_boldFont;
+    m_boldBrightColors = preset->interaction.boldBrightColors;
+    m_savedBoldBrightColors = m_boldBrightColors;
+    m_sixelScrollsRight = preset->interaction.sixelScrollsRight;
+    m_savedSixelScrollsRight = m_sixelScrollsRight;
+    m_confirmMultilinePaste = preset->interaction.confirmMultilinePaste;
+    m_savedConfirmMultilinePaste = m_confirmMultilinePaste;
+    m_copyOnSelect = preset->interaction.copyOnSelect;
+    m_savedCopyOnSelect = m_copyOnSelect;
+    m_requireCtrlForLinks = preset->interaction.requireCtrlForLinks;
+    m_savedRequireCtrlForLinks = m_requireCtrlForLinks;
+    m_allowBracketedPaste = preset->interaction.allowBracketedPaste;
+    m_savedAllowBracketedPaste = m_allowBracketedPaste;
+    m_allowTerminalClipboardWrites = preset->interaction.allowTerminalClipboardWrites;
+    m_savedAllowTerminalClipboardWrites = m_allowTerminalClipboardWrites;
+    m_allowTerminalClipboardReads = preset->interaction.allowTerminalClipboardReads;
+    m_savedAllowTerminalClipboardReads = m_allowTerminalClipboardReads;
+    m_allowTerminalPrimaryReads = preset->interaction.allowTerminalPrimaryReads;
+    m_savedAllowTerminalPrimaryReads = m_allowTerminalPrimaryReads;
+    m_confirmControlCodePaste = preset->interaction.confirmControlCodePaste;
+    m_savedConfirmControlCodePaste = m_confirmControlCodePaste;
+    m_confirmLargePaste = preset->interaction.confirmLargePaste;
+    m_savedConfirmLargePaste = m_confirmLargePaste;
     setError({});
 
     Q_EMIT changed();
@@ -460,9 +761,29 @@ bool PresetEditor::save()
     m_saving = true;
     const bool result{current && !detach
                           ? m_presets->updatePreset(current->name, m_name, launch, m_colorScheme, m_fontFamily, m_fontPointSize, m_backgroundOpacity,
-                                                    m_lightColorScheme, m_darkColorScheme)
+                                                    m_lightColorScheme, m_darkColorScheme, m_cursorStyle, m_cursorBlinking, m_scrollbackLines,
+                                                    m_applicationTitleChanges, m_titleReporting, m_mouseReporting, m_mouseWheelReporting,
+                                                    m_mouseClickReporting, m_mouseAlternateScreenOnly, m_alternateScroll,
+                                                    m_automaticAlternateScroll, m_restrictAlternateScrollToVertical,
+                                                    m_disableAlternateScreenDragAutoscroll,
+                                                    TerminalPresetInteraction{m_showScrollbar, m_autoHideScrollbar, m_visualBell, m_boldFont,
+                                                        m_boldBrightColors, m_sixelScrollsRight, m_confirmMultilinePaste,
+                                                        m_copyOnSelect, m_requireCtrlForLinks, m_allowBracketedPaste,
+                                                        m_allowTerminalClipboardWrites, m_allowTerminalClipboardReads,
+                                                        m_allowTerminalPrimaryReads,
+                                                        m_confirmControlCodePaste, m_confirmLargePaste})
                           : m_presets->savePreset(m_name, launch, true, m_colorScheme, m_fontFamily, m_fontPointSize, m_backgroundOpacity,
-                                                  m_lightColorScheme, m_darkColorScheme)};
+                                                  m_lightColorScheme, m_darkColorScheme, m_cursorStyle, m_cursorBlinking, m_scrollbackLines,
+                                                  m_applicationTitleChanges, m_titleReporting, m_mouseReporting, m_mouseWheelReporting,
+                                                  m_mouseClickReporting, m_mouseAlternateScreenOnly, m_alternateScroll,
+                                                  m_automaticAlternateScroll, m_restrictAlternateScrollToVertical,
+                                                  m_disableAlternateScreenDragAutoscroll,
+                                                  TerminalPresetInteraction{m_showScrollbar, m_autoHideScrollbar, m_visualBell, m_boldFont,
+                                                      m_boldBrightColors, m_sixelScrollsRight, m_confirmMultilinePaste,
+                                                      m_copyOnSelect, m_requireCtrlForLinks, m_allowBracketedPaste,
+                                                      m_allowTerminalClipboardWrites, m_allowTerminalClipboardReads,
+                                                      m_allowTerminalPrimaryReads,
+                                                      m_confirmControlCodePaste, m_confirmLargePaste})};
     const bool defaultSaved{result && makeDefault ? m_presets->setDefaultPreset(m_name) : true};
     m_saving = false;
 

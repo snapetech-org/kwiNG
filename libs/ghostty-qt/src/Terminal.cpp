@@ -15,6 +15,7 @@
 #include <QByteArray>
 #include <QChar>
 #include <QElapsedTimer>
+#include <QGuiApplication>
 #include <QHash>
 #include <QImageReader>
 #include <QJsonDocument>
@@ -567,6 +568,16 @@ public:
             ghostty_tracked_grid_ref_free(ref);
         }
         marks.clear();
+        clearFolds();
+    }
+
+    void clearFolds()
+    {
+        for (const auto &fold : std::as_const(folds)) {
+            if (fold.start) ghostty_tracked_grid_ref_free(fold.start);
+            if (fold.end) ghostty_tracked_grid_ref_free(fold.end);
+        }
+        folds.clear();
     }
 
     void resetGesture()
@@ -967,6 +978,7 @@ public:
         ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &scrollbar);
         frame.scrollTotal = scrollbar.total;
         frame.scrollOffset = scrollbar.offset;
+        frame.physicalScrollOffset = frame.scrollOffset;
         auto rowsHandle = rowIterator.value;
         ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &rowsHandle);
         int rowIndex{0};
@@ -1322,6 +1334,11 @@ public:
     Progress progress;
     std::optional<Notification> notification;
     ClipboardWriteHandler clipboardWriteHandler;
+    bool clipboardWritesEnabled{true};
+    ClipboardReadHandler clipboardReadHandler;
+    bool capturingPtyOutput{false};
+    QByteArray capturedPtyOutput;
+    static void clipboardReadCallback(GhosttyTerminal terminal, void *data, const GhosttyClipboardRead *request);
     QTimer holdTimer;
     QTimer animationTimer;
     QTimer compressionTimer;
@@ -1332,7 +1349,89 @@ public:
     quint32 nextSharedSixelImageId{FirstSharedSixelImageId};
     QHash<quint64, GhosttyTrackedGridRef> marks;
     quint64 nextMark{1};
+    struct HistoryFold {
+        quint64 id{};
+        GhosttyTrackedGridRef start{};
+        GhosttyTrackedGridRef end{};
+        QString label;
+    };
+    QVector<HistoryFold> folds;
+    quint64 nextFold{1};
 };
+
+void Terminal::Private::clipboardReadCallback(GhosttyTerminal, void *data, const GhosttyClipboardRead *request)
+{
+    const auto *d = static_cast<Private *>(data);
+    ClipboardReadReply contents;
+    if (d->clipboardReadHandler) {
+        ClipboardReadRequest converted;
+        converted.location = request->location == GHOSTTY_CLIPBOARD_LOCATION_STANDARD ? QClipboard::Clipboard : QClipboard::Selection;
+        converted.listAvailable = request->list;
+        converted.name = string(request->name);
+        converted.granted = request->granted;
+        converted.canRemember = request->can_remember;
+        converted.mimeTypes.reserve(qsizetype(request->mimes_len));
+        for (size_t index{0}; index < request->mimes_len; ++index) {
+            converted.mimeTypes.append(string(request->mimes[index]));
+        }
+        contents = d->clipboardReadHandler(converted);
+    }
+
+    GhosttyClipboardReadReply reply{GHOSTTY_INIT_SIZED(GhosttyClipboardReadReply)};
+    switch (contents.result) {
+    case ClipboardReadReply::Result::Success:
+        reply.result = GHOSTTY_CLIPBOARD_READ_RESULT_SUCCESS;
+        break;
+    case ClipboardReadReply::Result::Unsupported:
+        reply.result = GHOSTTY_CLIPBOARD_READ_RESULT_UNSUPPORTED;
+        break;
+    case ClipboardReadReply::Result::Busy:
+        reply.result = GHOSTTY_CLIPBOARD_READ_RESULT_BUSY;
+        break;
+    case ClipboardReadReply::Result::IoError:
+        reply.result = GHOSTTY_CLIPBOARD_READ_RESULT_IO_ERROR;
+        break;
+    case ClipboardReadReply::Result::Denied:
+        reply.result = GHOSTTY_CLIPBOARD_READ_RESULT_DENIED;
+        break;
+    }
+
+    QVector<QByteArray> mimeBytes;
+    QVector<QByteArray> dataBytes;
+    QVector<GhosttyClipboardContent> ghosttyContents;
+    mimeBytes.reserve(contents.contents.size());
+    dataBytes.reserve(contents.contents.size());
+    ghosttyContents.reserve(contents.contents.size());
+    for (auto it = contents.contents.cbegin(); it != contents.contents.cend(); ++it) {
+        mimeBytes.append(it.key().toUtf8());
+        dataBytes.append(it.value());
+    }
+    for (qsizetype index{0}; index < mimeBytes.size(); ++index) {
+        const auto &mime = mimeBytes[index];
+        const auto &bytes = dataBytes[index];
+        ghosttyContents.append({
+            {reinterpret_cast<const uint8_t *>(mime.constData()), size_t(mime.size())},
+            {reinterpret_cast<const uint8_t *>(bytes.constData()), size_t(bytes.size())},
+        });
+    }
+    reply.contents = ghosttyContents.isEmpty() ? nullptr : ghosttyContents.constData();
+    reply.contents_len = size_t(ghosttyContents.size());
+
+    QVector<QByteArray> availableBytes;
+    QVector<GhosttyString> available;
+    availableBytes.reserve(contents.available.size());
+    available.reserve(contents.available.size());
+    for (const QString &mime : contents.available) {
+        availableBytes.append(mime.toUtf8());
+    }
+    for (const QByteArray &mime : availableBytes) {
+        available.append({reinterpret_cast<const uint8_t *>(mime.constData()), size_t(mime.size())});
+    }
+    reply.available = available.isEmpty() ? nullptr : available.constData();
+    reply.available_len = size_t(available.size());
+    reply.remember = contents.remember;
+    request->reply(request, &reply);
+}
 
 Terminal::Terminal(int columns, int rows, qint64 scrollbackLines, QObject *parent)
     : QObject{parent}
@@ -1367,7 +1466,10 @@ Terminal::Terminal(int columns, int rows, qint64 scrollbackLines, QObject *paren
     };
 
     setCallback(GHOSTTY_TERMINAL_OPT_WRITE_PTY, [](GhosttyTerminal, void *data, const uint8_t *bytes, size_t length) {
-        Q_EMIT static_cast<Private *>(data)->q->writeRequested(QByteArray(reinterpret_cast<const char *>(bytes), qsizetype(length)));
+        auto *d = static_cast<Private *>(data);
+        const QByteArray output(reinterpret_cast<const char *>(bytes), qsizetype(length));
+        if (d->capturingPtyOutput) d->capturedPtyOutput.append(output);
+        else Q_EMIT d->q->writeRequested(output);
     });
 
     setCallback(GHOSTTY_TERMINAL_OPT_BELL, [](GhosttyTerminal, void *data) {
@@ -1481,7 +1583,7 @@ Terminal::Terminal(int columns, int rows, qint64 scrollbackLines, QObject *paren
         attributes->primary.features[1] = GHOSTTY_DA_FEATURE_ANSI_COLOR;
         attributes->primary.num_features = 2;
 
-        if (d->clipboardWriteHandler) {
+        if (d->clipboardReadHandler || (d->clipboardWriteHandler && d->clipboardWritesEnabled)) {
             attributes->primary.features[attributes->primary.num_features++] = GHOSTTY_DA_FEATURE_CLIPBOARD;
         }
 
@@ -1520,7 +1622,7 @@ Terminal::Terminal(int columns, int rows, qint64 scrollbackLines, QObject *paren
         GhosttyClipboardWriteReply reply{GHOSTTY_INIT_SIZED(GhosttyClipboardWriteReply)};
         reply.result = GHOSTTY_CLIPBOARD_WRITE_RESULT_DENIED;
 
-        if (d->clipboardWriteHandler) {
+        if (d->clipboardWriteHandler && d->clipboardWritesEnabled) {
             const auto mode = request->location == GHOSTTY_CLIPBOARD_LOCATION_STANDARD ? QClipboard::Clipboard : QClipboard::Selection;
             std::unique_ptr<QMimeData> contents;
 
@@ -1576,6 +1678,99 @@ void Terminal::setClipboardWriteHandler(ClipboardWriteHandler handler)
 {
     d->assertThread();
     d->clipboardWriteHandler = std::move(handler);
+}
+
+void Terminal::setClipboardWritesEnabled(bool enabled)
+{
+    d->assertThread();
+    d->clipboardWritesEnabled = enabled;
+}
+
+void Terminal::setClipboardReadHandler(ClipboardReadHandler handler)
+{
+    d->assertThread();
+    d->clipboardReadHandler = std::move(handler);
+    ghostty_terminal_set(d->terminal, GHOSTTY_TERMINAL_OPT_CLIPBOARD_READ,
+                         d->clipboardReadHandler ? reinterpret_cast<const void *>(+Private::clipboardReadCallback) : nullptr);
+}
+
+QByteArray Terminal::encodeClipboardPaste(QClipboard::Mode location)
+{
+    d->assertThread();
+    if (!d->terminal || !d->clipboardReadHandler || !isModeEnabled(Mode::KittyPasteEvents)) return {};
+
+    auto *clipboard = QGuiApplication::clipboard();
+    if (!clipboard || (location == QClipboard::Selection && !clipboard->supportsSelection())) return {};
+    const QMimeData *mimeData = clipboard->mimeData(location);
+    if (!mimeData) return {};
+
+    QStringList formats = mimeData->formats();
+    if (mimeData->hasText()) {
+        formats.removeAll(QStringLiteral("text/plain"));
+        formats.prepend(QStringLiteral("text/plain"));
+    }
+    if (formats.isEmpty() || formats.size() > 128) return {};
+
+    QVector<QByteArray> mimeBytes;
+    QVector<GhosttyString> mimes;
+    mimeBytes.reserve(formats.size());
+    mimes.reserve(formats.size());
+    qsizetype totalMimeBytes{};
+    for (const QString &format : formats) {
+        QByteArray bytes = format.toUtf8();
+        if (bytes.isEmpty() || bytes.size() > 1024 || bytes.size() > 32 * 1024 - totalMimeBytes) return {};
+        totalMimeBytes += bytes.size();
+        mimeBytes.append(std::move(bytes));
+    }
+    for (const QByteArray &bytes : mimeBytes) {
+        mimes.append({reinterpret_cast<const uint8_t *>(bytes.constData()), size_t(bytes.size())});
+    }
+
+    struct ReaderContext {
+        const QMimeData *mimeData;
+    } context{mimeData};
+    const auto readMime = [](void *userdata, GhosttyString mime, GhosttyWriter writer) {
+        const auto *reader = static_cast<const ReaderContext *>(userdata);
+        if (!reader || !reader->mimeData || !writer.write || mime.len > 1024) return false;
+        const QString name = QString::fromUtf8(reinterpret_cast<const char *>(mime.ptr), qsizetype(mime.len));
+        QByteArray bytes;
+        if (name == QLatin1String("text/plain") && !reader->mimeData->hasFormat(name) && reader->mimeData->hasText()) {
+            bytes = reader->mimeData->text().toUtf8();
+        } else if (reader->mimeData->hasFormat(name)) {
+            bytes = reader->mimeData->data(name);
+        } else {
+            return false;
+        }
+        if (bytes.size() > 64 * 1024 * 1024) return false;
+        for (qsizetype offset{}; offset < bytes.size();) {
+            const qsizetype count = std::min<qsizetype>(64 * 1024, bytes.size() - offset);
+            if (!writer.write(writer.userdata, reinterpret_cast<const uint8_t *>(bytes.constData() + offset), size_t(count))) return false;
+            offset += count;
+        }
+        return true;
+    };
+
+    GhosttyPaste paste{GHOSTTY_INIT_SIZED(GhosttyPaste)};
+    paste.location = location == QClipboard::Selection ? GHOSTTY_CLIPBOARD_LOCATION_PRIMARY : GHOSTTY_CLIPBOARD_LOCATION_STANDARD;
+    paste.source = GHOSTTY_PASTE_SOURCE_CLIPBOARD;
+    paste.mimes = mimes.constData();
+    paste.mimes_len = size_t(mimes.size());
+    paste.reader = {readMime, &context};
+    paste.allow_unsafe = false;
+
+    Q_ASSERT(!d->capturingPtyOutput);
+    d->capturedPtyOutput.clear();
+    d->capturingPtyOutput = true;
+    bool pasted{false};
+    const GhosttyResult result = ghostty_terminal_paste(d->terminal, &paste, &pasted);
+    d->capturingPtyOutput = false;
+    if (result != GHOSTTY_SUCCESS || !pasted) {
+        d->capturedPtyOutput.clear();
+        return {};
+    }
+    QByteArray output = std::move(d->capturedPtyOutput);
+    d->capturedPtyOutput.clear();
+    return output;
 }
 
 bool Terminal::isValid() const
@@ -1843,6 +2038,281 @@ bool Terminal::snapshot(Frame &frame)
     return true;
 }
 
+bool Terminal::snapshotWithHistoryFolds(Frame &frame)
+{
+    d->assertThread();
+    Frame physical;
+    if (!snapshot(physical)) return false;
+
+    // A selection is expressed in physical grid coordinates. Keep every row
+    // involved in it visible so copy and keyboard selection retain their usual
+    // terminal semantics.
+    GhosttySelection selection{}, ordered{};
+    if (ghostty_terminal_get(d->terminal, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) == GHOSTTY_SUCCESS
+        && ghostty_terminal_selection_ordered(d->terminal, &selection, GHOSTTY_SELECTION_ORDER_FORWARD, &ordered) == GHOSTTY_SUCCESS) {
+        GhosttyPointCoordinate first{}, last{};
+        if (ghostty_terminal_point_from_grid_ref(d->terminal, &ordered.start, GHOSTTY_POINT_TAG_SCREEN, &first) == GHOSTTY_SUCCESS
+            && ghostty_terminal_point_from_grid_ref(d->terminal, &ordered.end, GHOSTTY_POINT_TAG_SCREEN, &last) == GHOSTTY_SUCCESS) {
+            for (qsizetype i = d->folds.size(); i > 0; --i) {
+                GhosttyPointCoordinate foldStart{}, foldEnd{};
+                const auto &fold = d->folds.at(i - 1);
+                if (ghostty_tracked_grid_ref_point(fold.start, GHOSTTY_POINT_TAG_SCREEN, &foldStart) != GHOSTTY_SUCCESS
+                    || ghostty_tracked_grid_ref_point(fold.end, GHOSTTY_POINT_TAG_SCREEN, &foldEnd) != GHOSTTY_SUCCESS) continue;
+                if (quint32(first.y) < foldEnd.y && quint32(last.y) >= foldStart.y) expandHistoryFold(fold.id);
+            }
+        }
+    }
+
+    struct PositionedFold {
+        quint64 id{};
+        qint64 first{};
+        qint64 end{};
+        QString label;
+    };
+    QVector<PositionedFold> folds;
+    for (qsizetype i = d->folds.size(); i > 0; --i) {
+        const auto &fold = d->folds.at(i - 1);
+        GhosttyPointCoordinate first{}, end{};
+        if (ghostty_tracked_grid_ref_point(fold.start, GHOSTTY_POINT_TAG_SCREEN, &first) != GHOSTTY_SUCCESS
+            || ghostty_tracked_grid_ref_point(fold.end, GHOSTTY_POINT_TAG_SCREEN, &end) != GHOSTTY_SUCCESS
+            || first.y >= end.y || end.y > physical.scrollTotal) {
+            ghostty_tracked_grid_ref_free(fold.start);
+            ghostty_tracked_grid_ref_free(fold.end);
+            d->folds.removeAt(i - 1);
+            continue;
+        }
+        folds.append({fold.id, qint64(first.y), qint64(end.y), fold.label});
+    }
+    if (folds.isEmpty() || d->held || isModeEnabled(Mode::AlternateScreen)) {
+        frame = physical;
+        frame.physicalRows.resize(frame.rows.size());
+        frame.foldIds.fill(0, frame.rows.size());
+        for (qsizetype y = 0; y < frame.rows.size(); ++y)
+            frame.physicalRows[y] = qint64(physical.scrollOffset) + y;
+        return true;
+    }
+    std::sort(folds.begin(), folds.end(), [](const PositionedFold &a, const PositionedFold &b) { return a.first < b.first; });
+
+    const qint64 total = qint64(physical.scrollTotal);
+    const qint64 visible = physical.rows.size();
+    qint64 removedRows{};
+    for (const auto &fold : std::as_const(folds))
+        removedRows += fold.end - fold.first - 1;
+    const quint64 projectedTotal = quint64(qMax<qint64>(0, total - removedRows));
+
+    const auto physicalToProjected = [&folds](qint64 row) {
+        qint64 removed{};
+        for (const auto &fold : folds) {
+            if (row < fold.first) break;
+            if (row < fold.end) return fold.first - removed;
+            removed += fold.end - fold.first - 1;
+        }
+        return row - removed;
+    };
+    const auto projectedToPhysical = [&folds](qint64 row, quint64 *foldId = nullptr) {
+        qint64 removed{};
+        for (const auto &fold : folds) {
+            const qint64 projectedStart = fold.first - removed;
+            if (row < projectedStart) break;
+            if (row == projectedStart) {
+                if (foldId) *foldId = fold.id;
+                return fold.first;
+            }
+            removed += fold.end - fold.first - 1;
+        }
+        if (foldId) *foldId = 0;
+        return row + removed;
+    };
+
+    const qint64 maximumProjectedOffset = qMax<qint64>(0, qint64(projectedTotal) - visible);
+    const qint64 projectedOffset = std::clamp(physicalToProjected(qint64(physical.scrollOffset)), qint64(0), maximumProjectedOffset);
+    Frame projected = physical;
+    projected.rows.clear();
+    projected.rows.resize(physical.rows.size());
+    projected.rowWrapped.fill(false, physical.rows.size());
+    projected.rowVersions.fill(physical.generation, physical.rows.size());
+    projected.rowIdentities.resize(physical.rows.size());
+    projected.physicalRows.fill(-1, physical.rows.size());
+    projected.foldIds.fill(0, physical.rows.size());
+    projected.images.clear();
+    projected.scrollTotal = projectedTotal;
+    projected.scrollOffset = quint64(projectedOffset);
+    projected.firstRowContinuation = false;
+    projected.cursor = {-1, -1};
+    projected.selectionEnd.reset();
+
+    const auto displayRowForPhysical = [&physicalToProjected, projectedOffset, visible](qint64 row) -> std::optional<int> {
+        const qint64 display = physicalToProjected(row) - projectedOffset;
+        if (display < 0 || display >= visible) return {};
+        return int(display);
+    };
+    if (physical.cursor.y() >= 0) {
+        const qint64 cursorRow = qint64(physical.scrollOffset) + physical.cursor.y();
+        if (const auto display = displayRowForPhysical(cursorRow))
+            projected.cursor = {physical.cursor.x(), *display};
+    }
+    if (physical.selectionEnd) {
+        const qint64 selectionRow = qint64(physical.scrollOffset) + physical.selectionEnd->y();
+        if (const auto display = displayRowForPhysical(selectionRow))
+            projected.selectionEnd = QPoint(physical.selectionEnd->x(), *display);
+    }
+
+    QHash<quint64, Frame> sourceFrames;
+    sourceFrames.insert(physical.scrollOffset, physical);
+    quint64 currentNativeOffset = physical.scrollOffset;
+    const qint64 maxNativeOffset = qMax<qint64>(0, total - visible);
+    QSet<QPair<quint32, quint32>> emittedImages;
+    const auto blankRow = [&physical] {
+        QVector<Cell> cells(physical.columns);
+        for (auto &cell : cells) {
+            cell.foreground = physical.foreground.rgb();
+            cell.background = physical.background.rgb();
+            cell.underlineColor = physical.foreground.rgb();
+        }
+        return cells;
+    };
+
+    for (qsizetype y = 0; y < projected.rows.size(); ++y) {
+        const qint64 displayRow = projectedOffset + y;
+        if (displayRow >= qint64(projectedTotal)) {
+            projected.rows[y] = blankRow();
+            projected.rowIdentities[y] = {physical.terminalId, quint64(displayRow) ^ 0xffffffffffffffffULL};
+            continue;
+        }
+        quint64 foldId{};
+        const qint64 physicalRow = projectedToPhysical(displayRow, &foldId);
+        if (foldId) {
+            const auto fold = std::find_if(folds.cbegin(), folds.cend(), [foldId](const PositionedFold &candidate) {
+                return candidate.id == foldId;
+            });
+            projected.rows[y] = blankRow();
+            const QString summary = QStringLiteral("[ %1 lines folded to %2; click to expand ]")
+                .arg(fold->end - fold->first).arg(fold->label);
+            for (qsizetype x = 0; x < qMin<qsizetype>(summary.size(), projected.columns); ++x) {
+                auto &cell = projected.rows[y][x];
+                cell.text = summary.mid(x, 1);
+                cell.flags = Faint;
+            }
+            projected.rowIdentities[y] = {physical.terminalId ^ 0xffffffffffffffffULL, foldId};
+            projected.rowVersions[y] = physical.generation;
+            projected.physicalRows[y] = fold->first;
+            projected.foldIds[y] = foldId;
+            continue;
+        }
+
+        if (physicalRow < 0 || physicalRow >= total) {
+            projected.rows[y] = blankRow();
+            projected.rowIdentities[y] = {physical.terminalId, quint64(displayRow) ^ 0x8000000000000000ULL};
+            continue;
+        }
+        const quint64 sourceTop = quint64(std::min(physicalRow, maxNativeOffset));
+        auto source = sourceFrames.end();
+        for (auto candidate = sourceFrames.begin(); candidate != sourceFrames.end(); ++candidate) {
+            const qint64 candidateTop = qint64(candidate.key());
+            if (physicalRow >= candidateTop && physicalRow < candidateTop + candidate->rows.size()) {
+                source = candidate;
+                break;
+            }
+        }
+        if (source == sourceFrames.end()) {
+            scrollTo(sourceTop);
+            Frame captured;
+            if (!snapshot(captured)) {
+                scrollTo(physical.scrollOffset);
+                frame = physical;
+                return false;
+            }
+            currentNativeOffset = captured.scrollOffset;
+            const quint64 capturedOffset = captured.scrollOffset;
+            source = sourceFrames.insert(capturedOffset, std::move(captured));
+        }
+        const qsizetype sourceRow = qsizetype(physicalRow - qint64(source.key()));
+        if (sourceRow < 0 || sourceRow >= source->rows.size()) {
+            projected.rows[y] = blankRow();
+            projected.rowIdentities[y] = {physical.terminalId, quint64(displayRow)};
+            continue;
+        }
+        projected.rows[y] = source->rows.at(sourceRow);
+        projected.rowWrapped[y] = source->rowWrapped.value(sourceRow);
+        projected.rowVersions[y] = source->rowVersions.value(sourceRow, source->generation);
+        projected.rowIdentities[y] = source->rowIdentities.value(sourceRow, {physical.terminalId, quint64(physicalRow)});
+        projected.physicalRows[y] = physicalRow;
+        if (y == 0)
+            projected.firstRowContinuation = sourceRow == 0 ? source->firstRowContinuation : source->rowWrapped.value(sourceRow - 1);
+        for (const auto &image : source->images) {
+            const qint64 imageFirst = qint64(source.key()) + image.cell.y();
+            const qint64 imageEnd = imageFirst + qMax(1, image.gridSize.height());
+            const bool hidden = std::any_of(folds.cbegin(), folds.cend(), [imageFirst, imageEnd](const PositionedFold &fold) {
+                return imageFirst < fold.end && fold.first < imageEnd;
+            });
+            if (hidden || imageFirst > physicalRow || imageEnd <= physicalRow) continue;
+            const auto key = qMakePair(image.imageId, image.placementId);
+            if (emittedImages.contains(key)) continue;
+            emittedImages.insert(key);
+            auto placement = image;
+            placement.cell.ry() += int(y) - int(sourceRow);
+            projected.images.append(std::move(placement));
+        }
+    }
+    projected.imagesGeneration = physical.imagesGeneration;
+
+    const qint64 wantedNativeOffset = std::clamp(projectedToPhysical(projectedOffset), qint64(0), maxNativeOffset);
+    if (qint64(currentNativeOffset) != wantedNativeOffset) scrollTo(quint64(wantedNativeOffset));
+    projected.physicalScrollOffset = quint64(wantedNativeOffset);
+    frame = std::move(projected);
+    return true;
+}
+
+void Terminal::scrollToProjected(quint64 offset)
+{
+    d->assertThread();
+    if (d->folds.isEmpty()) {
+        scrollTo(offset);
+        return;
+    }
+    Frame physical;
+    if (!snapshot(physical)) return;
+    QVector<std::pair<qint64, qint64>> folds;
+    for (const auto &fold : std::as_const(d->folds)) {
+        GhosttyPointCoordinate first{}, end{};
+        if (ghostty_tracked_grid_ref_point(fold.start, GHOSTTY_POINT_TAG_SCREEN, &first) == GHOSTTY_SUCCESS
+            && ghostty_tracked_grid_ref_point(fold.end, GHOSTTY_POINT_TAG_SCREEN, &end) == GHOSTTY_SUCCESS
+            && first.y < end.y)
+            folds.append({qint64(first.y), qint64(end.y)});
+    }
+    std::sort(folds.begin(), folds.end());
+    quint64 total = physical.scrollTotal;
+    qint64 removed{};
+    for (const auto &[first, end] : std::as_const(folds)) removed += end - first - 1;
+    total = quint64(qMax<qint64>(0, qint64(total) - removed));
+    const quint64 maxOffset = total > quint64(physical.rows.size()) ? total - quint64(physical.rows.size()) : 0;
+    qint64 physicalOffset = qMin(offset, maxOffset);
+    removed = 0;
+    bool mappedToFoldStart = false;
+    for (const auto &[first, end] : std::as_const(folds)) {
+        const qint64 projectedStart = first - removed;
+        if (qint64(physicalOffset) < projectedStart) break;
+        if (qint64(physicalOffset) == projectedStart) {
+            physicalOffset = first;
+            mappedToFoldStart = true;
+            break;
+        }
+        removed += end - first - 1;
+    }
+    scrollTo(quint64(mappedToFoldStart ? physicalOffset : physicalOffset + removed));
+}
+
+void Terminal::scrollProjected(qint64 rows)
+{
+    d->assertThread();
+    Frame projected;
+    if (!snapshotWithHistoryFolds(projected)) return;
+    const quint64 maximum = projected.scrollTotal > quint64(projected.rows.size())
+        ? projected.scrollTotal - quint64(projected.rows.size()) : 0;
+    const qint64 next = std::clamp(qint64(projected.scrollOffset) + rows, qint64(0), qint64(maximum));
+    scrollToProjected(quint64(next));
+}
+
 void Terminal::setImageStorageLimit(size_t bytes)
 {
     d->assertThread();
@@ -2057,6 +2527,131 @@ quint64 Terminal::markActiveCursor()
     return id;
 }
 
+std::optional<int> Terminal::activeCursorHistoryRow() const
+{
+    d->assertThread();
+    uint16_t y{};
+    GhosttyGridRef cell{};
+    GhosttyPointCoordinate coordinate{};
+    if (!isValid() || isModeEnabled(Mode::AlternateScreen)
+        || ghostty_terminal_get(d->terminal, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &y) != GHOSTTY_SUCCESS
+        || ghostty_terminal_grid_ref(d->terminal, point({0, int(y)}, GHOSTTY_POINT_TAG_ACTIVE), &cell) != GHOSTTY_SUCCESS
+        || ghostty_terminal_point_from_grid_ref(d->terminal, &cell, GHOSTTY_POINT_TAG_SCREEN, &coordinate) != GHOSTTY_SUCCESS
+        || coordinate.y > quint32(INT_MAX)) return {};
+    return int(coordinate.y);
+}
+
+quint64 Terminal::markHistoryRow(int row)
+{
+    d->assertThread();
+    if (!isValid() || isModeEnabled(Mode::AlternateScreen) || row < 0 || row >= historyGridRows()
+        || d->marks.size() >= 64) return 0;
+    GhosttyGridRef cell{};
+    if (ghostty_terminal_grid_ref(d->terminal, point({0, row}, GHOSTTY_POINT_TAG_SCREEN), &cell) != GHOSTTY_SUCCESS)
+        return 0;
+    GhosttyTrackedGridRef reference{};
+    if (!d->track(cell, &reference)) {
+        if (reference) ghostty_tracked_grid_ref_free(reference);
+        return 0;
+    }
+    const auto id = d->nextMark++;
+    d->marks.insert(id, reference);
+    return id;
+}
+
+std::optional<int> Terminal::historyRowForMark(quint64 id) const
+{
+    d->assertThread();
+    GhosttyPointCoordinate coordinate{};
+    if (!isValid() || isModeEnabled(Mode::AlternateScreen) || !d->marks.contains(id)
+        || ghostty_tracked_grid_ref_point(d->marks.value(id), GHOSTTY_POINT_TAG_SCREEN, &coordinate) != GHOSTTY_SUCCESS
+        || coordinate.y >= quint32(historyGridRows()) || coordinate.y > quint32(INT_MAX)) return {};
+    return int(coordinate.y);
+}
+
+quint64 Terminal::foldHistoryFromMark(quint64 markId, int throughRow, QString label)
+{
+    d->assertThread();
+    if (!isValid() || isModeEnabled(Mode::AlternateScreen) || label.isEmpty() || label.size() > 100
+        || !d->marks.contains(markId) || throughRow < 0 || throughRow >= historyGridRows()) return 0;
+    const auto startRow = historyRowForMark(markId);
+    if (!startRow || throughRow - *startRow < 2) return 0;
+
+    for (qsizetype i = d->folds.size(); i > 0; --i) {
+        auto &existing = d->folds[i - 1];
+        GhosttyPointCoordinate first{}, last{};
+        if (ghostty_tracked_grid_ref_point(existing.start, GHOSTTY_POINT_TAG_SCREEN, &first) != GHOSTTY_SUCCESS
+            || ghostty_tracked_grid_ref_point(existing.end, GHOSTTY_POINT_TAG_SCREEN, &last) != GHOSTTY_SUCCESS) {
+            ghostty_tracked_grid_ref_free(existing.start);
+            ghostty_tracked_grid_ref_free(existing.end);
+            d->folds.removeAt(i - 1);
+            continue;
+        }
+        const bool overlaps = *startRow < int(last.y) && int(first.y) < throughRow;
+        if (!overlaps) continue;
+        if (int(first.y) != *startRow || existing.label != label) return 0;
+        if (throughRow <= int(last.y)) return existing.id;
+
+        GhosttyGridRef endCell{};
+        GhosttyTrackedGridRef endReference{};
+        if (ghostty_terminal_grid_ref(d->terminal, point({0, throughRow}, GHOSTTY_POINT_TAG_SCREEN), &endCell) != GHOSTTY_SUCCESS
+            || !d->track(endCell, &endReference)) {
+            if (endReference) ghostty_tracked_grid_ref_free(endReference);
+            return 0;
+        }
+        ghostty_tracked_grid_ref_free(existing.end);
+        existing.end = endReference;
+        d->invalidateFrame();
+        Q_EMIT frameChanged();
+        return existing.id;
+    }
+
+    GhosttyGridRef startCell{}, endCell{};
+    GhosttyTrackedGridRef startReference{}, endReference{};
+    if (ghostty_terminal_grid_ref(d->terminal, point({0, *startRow}, GHOSTTY_POINT_TAG_SCREEN), &startCell) != GHOSTTY_SUCCESS
+        || ghostty_terminal_grid_ref(d->terminal, point({0, throughRow}, GHOSTTY_POINT_TAG_SCREEN), &endCell) != GHOSTTY_SUCCESS
+        || !d->track(startCell, &startReference) || !d->track(endCell, &endReference)) {
+        if (startReference) ghostty_tracked_grid_ref_free(startReference);
+        if (endReference) ghostty_tracked_grid_ref_free(endReference);
+        return 0;
+    }
+    const quint64 id = d->nextFold++;
+    d->folds.append({id, startReference, endReference, std::move(label)});
+    d->invalidateFrame();
+    Q_EMIT frameChanged();
+    return id;
+}
+
+bool Terminal::expandHistoryFold(quint64 id)
+{
+    d->assertThread();
+    for (qsizetype i = 0; i < d->folds.size(); ++i) {
+        if (d->folds.at(i).id != id) continue;
+        ghostty_tracked_grid_ref_free(d->folds.at(i).start);
+        ghostty_tracked_grid_ref_free(d->folds.at(i).end);
+        d->folds.removeAt(i);
+        d->invalidateFrame();
+        Q_EMIT frameChanged();
+        return true;
+    }
+    return false;
+}
+
+void Terminal::expandAllHistoryFolds()
+{
+    d->assertThread();
+    if (d->folds.isEmpty()) return;
+    d->clearFolds();
+    d->invalidateFrame();
+    Q_EMIT frameChanged();
+}
+
+bool Terminal::hasHistoryFolds() const
+{
+    d->assertThread();
+    return !d->folds.isEmpty();
+}
+
 bool Terminal::markAvailable(quint64 id) const
 {
     d->assertThread();
@@ -2072,6 +2667,14 @@ bool Terminal::scrollToMark(quint64 id)
     if (!markAvailable(id)
         || ghostty_tracked_grid_ref_point(d->marks.value(id), GHOSTTY_POINT_TAG_SCREEN, &point) != GHOSTTY_SUCCESS) {
         return false;
+    }
+    for (qsizetype i = d->folds.size(); i > 0; --i) {
+        GhosttyPointCoordinate first{}, end{};
+        const auto &fold = d->folds.at(i - 1);
+        if (ghostty_tracked_grid_ref_point(fold.start, GHOSTTY_POINT_TAG_SCREEN, &first) == GHOSTTY_SUCCESS
+            && ghostty_tracked_grid_ref_point(fold.end, GHOSTTY_POINT_TAG_SCREEN, &end) == GHOSTTY_SUCCESS
+            && point.y >= first.y && point.y < end.y)
+            expandHistoryFold(fold.id);
     }
     scrollTo(point.y);
     return true;
@@ -2441,6 +3044,15 @@ bool Terminal::selectHistoryGrid(QPoint first, QPoint last)
     scrollTo(quint64(first.y()));
     d->resetGesture();
     return d->setSelection(&selection);
+}
+
+QString Terminal::linkAtHistoryGrid(QPoint cell) const
+{
+    d->assertThread();
+    if (cell.x() < 0 || cell.x() >= d->columns || cell.y() < 0 || cell.y() >= historyGridRows()) return {};
+    GhosttyGridRef reference{};
+    if (ghostty_terminal_grid_ref(d->terminal, point(cell, GHOSTTY_POINT_TAG_SCREEN), &reference) != GHOSTTY_SUCCESS) return {};
+    return QString::fromUtf8(hyperlinkUri(reference));
 }
 
 std::unique_ptr<Search> Terminal::createSearch()
@@ -2915,6 +3527,8 @@ bool Terminal::isModeEnabled(Mode mode) const
         return d->mode(GHOSTTY_MODE_MOUSE_ALTERNATE_SCROLL);
     case Mode::SynchronizedOutput:
         return d->mode(GHOSTTY_MODE_SYNCHRONIZED_OUTPUT);
+    case Mode::KittyPasteEvents:
+        return d->mode(GHOSTTY_MODE_KITTY_PASTE_EVENTS);
     case Mode::AlternateScreen: {
         GhosttyTerminalScreen screen{GHOSTTY_TERMINAL_SCREEN_PRIMARY};
         ghostty_terminal_get(d->terminal, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);

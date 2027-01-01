@@ -357,9 +357,10 @@ void Part::addSessionWidget(TerminalSession *session)
     connect(page, &TerminalWidget::canFindNextChanged, this, &Part::updateActions);
     connect(page, &TerminalWidget::contextMenuRequested, this, &Part::contextMenu);
     connect(page, &TerminalWidget::linkActivated, m_desktop, &DesktopIntegration::openUrl);
-    connect(page, &TerminalWidget::multilinePasteRequested, this, [this](Session *origin, const QString &text) {
+    connect(page, &TerminalWidget::pasteConfirmationRequested, this, [this](Session *origin, const QString &text,
+                                                                             bool multiline, bool controlCodes, bool large) {
         auto *dialog = new QMessageBox(QMessageBox::Warning,
-                                       i18nd("kwi", "Paste Multiple Lines?"),
+                                       i18nd("kwi", "Review Paste"),
                                        i18nd("kwi", "Pasting this text may run commands."),
                                        QMessageBox::Ok | QMessageBox::Cancel,
                                        widget()->window());
@@ -367,17 +368,30 @@ void Part::addSessionWidget(TerminalSession *session)
 
         connect(this, &QObject::destroyed, dialog, &QObject::deleteLater);
         dialog->setTextFormat(Qt::PlainText);
-        dialog->setDetailedText(TextFormatting::escapeBidiControls(text));
+        dialog->setDetailedText(TextFormatting::escapeBidiControls(origin ? origin->sanitizedPasteText(text) : text));
+        QStringList reasons;
+        if (multiline) reasons.append(i18nd("kwi", "The paste contains multiple lines."));
+        if (controlCodes) reasons.append(i18nd("kwi", "Terminal control characters will be removed before pasting."));
+        if (large) reasons.append(i18nd("kwi", "The paste is larger than 16 KiB and may take time to process."));
+        dialog->setInformativeText(reasons.join(QLatin1Char('\n')));
         dialog->setDefaultButton(QMessageBox::Cancel);
         dialog->button(QMessageBox::Ok)->setText(i18nd("kwi", "Paste"));
         auto *doNotAskAgain = new QCheckBox(i18ndc("kwi", "@option:check", "Do not ask again"), dialog);
         doNotAskAgain->setEnabled(!m_settings->isConfirmMultilinePasteImmutable());
-        dialog->setCheckBox(doNotAskAgain);
+        const auto terminalSession = qobject_cast<TerminalSession *>(origin);
+        const bool privilegeBoundary = terminalSession && terminalSession->privilegeBoundary();
+        const QString reviewedContext = terminalSession ? terminalSession->contextRevision() : QString{};
+        const QString reviewedMode = origin ? origin->pasteContext() : QString{};
+        if (multiline && !controlCodes && !large && !privilegeBoundary) dialog->setCheckBox(doNotAskAgain);
         const QPointer<Session> target{origin};
 
-        connect(dialog, &QMessageBox::finished, this, [this, target, text, doNotAskAgain](int result) {
-            if (result == QMessageBox::Ok && target && activeSession() == target && target->pasteApprovedText(text)) {
-                if (doNotAskAgain->isChecked()) {
+        connect(dialog, &QMessageBox::finished, this, [this, target, text, doNotAskAgain, multiline, controlCodes, large,
+                                                        privilegeBoundary, reviewedContext, reviewedMode](int result) {
+            const auto current = qobject_cast<TerminalSession *>(target.data());
+            if (result == QMessageBox::Ok && current && activeSession() == target
+                && current->contextRevision() == reviewedContext && current->pasteContext() == reviewedMode
+                && target->pasteApprovedText(text)) {
+                if (multiline && !controlCodes && !large && !privilegeBoundary && doNotAskAgain->isChecked()) {
                     m_settings->setConfirmMultilinePaste(false);
                     if (!m_settings->saveChanges()) m_settings->setConfirmMultilinePaste(true);
                 }

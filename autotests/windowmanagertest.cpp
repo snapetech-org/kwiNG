@@ -15,6 +15,7 @@
 #include "TerminalTab.h"
 #include "TerminalView.h"
 #include "WorkflowStore.h"
+#include "ui/QuickTerminalShortcutPortal.h"
 #include "ui/TabIcons.h"
 #include "settings/TerminalPaletteModel.h"
 #include "settings/PresetEditor.h"
@@ -29,9 +30,14 @@
 #include <QAccessible>
 #include <QAction>
 #include <QColor>
+#include <QCryptographicHash>
 #include <QStandardItemModel>
 #include <QKeySequence>
 #include <QApplication>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusObjectPath>
+#include <QScopeGuard>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -59,11 +65,91 @@
 #include <QUuid>
 #include <QUrl>
 #include <QVariant>
+#include <QTimer>
 
 using namespace Kwi;
 
 namespace
 {
+QString portalRequestPath(const QString &token)
+{
+    auto sender = QDBusConnection::sessionBus().baseService();
+    if (sender.startsWith(QLatin1Char(':'))) sender.remove(0, 1);
+    sender.replace(QLatin1Char(':'), QLatin1Char('_'));
+    sender.replace(QLatin1Char('.'), QLatin1Char('_'));
+    return QStringLiteral("/org/freedesktop/portal/desktop/request/%1/%2").arg(sender, token);
+}
+
+class FakeGlobalShortcutPortal final : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.portal.GlobalShortcuts")
+    Q_PROPERTY(uint version READ version)
+
+public:
+    uint version() const { return m_version; }
+    void setVersion(uint value) { m_version = value; }
+    int configureCalls() const { return m_configureCalls; }
+    int bindCalls() const { return m_bindCalls; }
+    bool receivedBinding() const { return m_receivedBinding; }
+
+    void activateShortcut()
+    {
+        auto signal = QDBusMessage::createSignal(QStringLiteral("/org/freedesktop/portal/desktop"),
+                                                 QStringLiteral("org.freedesktop.portal.GlobalShortcuts"),
+                                                 QStringLiteral("Activated"));
+        signal.setArguments({QVariant::fromValue(QDBusObjectPath(m_sessionHandle)), m_shortcutId,
+                             QVariant::fromValue(quint64{1}), QVariantMap{}});
+        QDBusConnection::sessionBus().send(signal);
+    }
+
+public Q_SLOTS:
+    QDBusObjectPath CreateSession(const QVariantMap &options)
+    {
+        const auto request = portalRequestPath(options.value(QStringLiteral("handle_token")).toString());
+        m_sessionHandle = request;
+        m_sessionHandle.replace(QStringLiteral("/request/"), QStringLiteral("/session/"));
+        QTimer::singleShot(0, this, [this, request] {
+            auto signal = QDBusMessage::createSignal(request, QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"));
+            signal.setArguments({QVariant::fromValue(uint{0}), QVariantMap{{QStringLiteral("session_handle"), m_sessionHandle}}});
+            QDBusConnection::sessionBus().send(signal);
+        });
+        return QDBusObjectPath(request);
+    }
+
+    QDBusObjectPath BindShortcuts(const QDBusObjectPath &, const PortalShortcuts &shortcuts,
+                                  const QString &, const QVariantMap &options)
+    {
+        ++m_bindCalls;
+        const auto request = portalRequestPath(options.value(QStringLiteral("handle_token")).toString());
+        if (!shortcuts.isEmpty()) m_shortcutId = shortcuts.constFirst().id;
+        m_receivedBinding = !m_shortcutId.isEmpty();
+        const PortalShortcuts active{{m_shortcutId,
+                                      {{QStringLiteral("description"), QStringLiteral("Summon Quick Terminal")},
+                                       {QStringLiteral("trigger_description"), QStringLiteral("F12")}}}};
+        QTimer::singleShot(0, this, [this, request, active] {
+            auto signal = QDBusMessage::createSignal(request, QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"));
+            signal.setArguments({QVariant::fromValue(uint{0}),
+                                 QVariantMap{{QStringLiteral("shortcuts"), QVariant::fromValue(active)}}});
+            QDBusConnection::sessionBus().send(signal);
+        });
+        return QDBusObjectPath(request);
+    }
+
+    void ConfigureShortcuts(const QDBusObjectPath &, const QString &, const QVariantMap &)
+    {
+        ++m_configureCalls;
+    }
+
+private:
+    uint m_version{2};
+    QString m_sessionHandle;
+    QString m_shortcutId;
+    int m_configureCalls{};
+    int m_bindCalls{};
+    bool m_receivedBinding{};
+};
+
 TerminalView *view(WindowManager &manager, PaneNode *pane)
 {
     auto *content = manager.paneContent(pane);
@@ -247,11 +333,13 @@ private Q_SLOTS:
     void quickSelectActionsAndTemplateValidation();
     void quickSelectHintOffsets();
     void workspaceSetRoundTrip();
+    void workspaceSetStaleMultiplexerReview();
     void workspaceSetPortableTemplate();
     void workspacePlanMultiplexerReattach();
     void workspaceLivePanePreview();
     void workspaceSetLiveSwitch();
     void workspaceSetCrashRecovery();
+    void quickTerminalShortcutPortal();
     void outputWatchCoprocessLifecycle();
     void privatePaneAutomation();
     void quickSelectNamedBuffers();
@@ -2293,12 +2381,14 @@ void WindowManagerTest::workspaceSetRoundTrip()
     QVERIFY(replacedReview.value(QStringLiteral("valid")).toBool());
     const auto currentRevision = replacedReview.value(QStringLiteral("revision")).toString();
 
-    QVERIFY(!fixture.manager.restoreWorkspaceSet(name, currentRevision + QStringLiteral("stale"), false));
+    QVERIFY(!fixture.manager.restoreWorkspaceSet(name, currentRevision + QStringLiteral("stale"), false,
+                                                  replacedReview.value(QStringLiteral("muxReviewRevision")).toString()));
     firstModel->currentSession()->setPrivatePane(true);
     QVERIFY(!fixture.manager.saveWorkspaceSet(QStringLiteral("Private panes must not be saved"), {}));
     firstModel->currentSession()->setPrivatePane(false);
 
-    QVERIFY(fixture.manager.restoreWorkspaceSet(name, currentRevision, false));
+    QVERIFY(fixture.manager.restoreWorkspaceSet(name, currentRevision, false,
+                                                 replacedReview.value(QStringLiteral("muxReviewRevision")).toString()));
     QCOMPARE(fixture.manager.count(), 4);
     int restoredWindows = 0;
     for (auto *topLevel : QGuiApplication::topLevelWindows()) {
@@ -2314,6 +2404,119 @@ void WindowManagerTest::workspaceSetRoundTrip()
     QVERIFY(!fixture.manager.removeWorkspaceSet(name, currentRevision + QStringLiteral("stale")));
     QVERIFY(fixture.manager.removeWorkspaceSet(name, currentRevision));
     QVERIFY(fixture.manager.workspaceSetEntries().isEmpty());
+}
+
+void WindowManagerTest::workspaceSetStaleMultiplexerReview()
+{
+    Windows fixture;
+    QVERIFY(fixture.open());
+    QVERIFY(fixture.open());
+    const auto name = QStringLiteral("Stale multiplexer targets across windows");
+    QVERIFY(fixture.manager.saveWorkspaceSet(name, {}));
+
+    const auto filename = QStringLiteral("set-%1.json").arg(QString::fromLatin1(
+        QCryptographicHash::hash(name.toUtf8(), QCryptographicHash::Sha256).toHex()));
+    const auto path = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
+                          .filePath(QStringLiteral("workspace-sets/") + filename);
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    auto set = QJsonDocument::fromJson(file.readAll()).object();
+    file.close();
+    auto windows = set.value(QStringLiteral("windows")).toArray();
+    QCOMPARE(windows.size(), 2);
+    const auto missingTmux = QStringLiteral("kwing-stale-tmux-") + QUuid::createUuid().toString(QUuid::Id128);
+    const auto missingZellij = QStringLiteral("kwing-stale-zellij-") + QUuid::createUuid().toString(QUuid::Id128);
+    const QStringList providers{QStringLiteral("tmux"), QStringLiteral("zellij")};
+    const QStringList sessions{missingTmux, missingZellij};
+    for (qsizetype index = 0; index < windows.size(); ++index) {
+        auto entry = windows.at(index).toObject();
+        auto layout = entry.value(QStringLiteral("layout")).toObject();
+        auto tabs = layout.value(QStringLiteral("tabs")).toArray();
+        auto tab = tabs.first().toObject();
+        auto tree = tab.value(QStringLiteral("tree")).toObject();
+        tree.insert(QStringLiteral("context"), providers.at(index));
+        tree.insert(QStringLiteral("muxSession"), sessions.at(index));
+        tab.insert(QStringLiteral("tree"), tree);
+        tabs.replace(0, tab);
+        layout.insert(QStringLiteral("tabs"), tabs);
+        entry.insert(QStringLiteral("layout"), layout);
+        windows.replace(index, entry);
+    }
+    set.insert(QStringLiteral("windows"), windows);
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    const auto bytes = QJsonDocument(set).toJson(QJsonDocument::Compact);
+    QCOMPARE(file.write(bytes), bytes.size());
+    file.close();
+
+    const auto review = fixture.manager.reviewWorkspaceSet(name);
+    QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    QVERIFY(review.value(QStringLiteral("needsReplacement")).toBool());
+    const auto missing = review.value(QStringLiteral("missingMuxTargets")).toList();
+    QCOMPARE(missing.size(), 2);
+    for (qsizetype index = 0; index < missing.size(); ++index) {
+        const auto target = missing.at(index).toMap();
+        QCOMPARE(target.value(QStringLiteral("window")).toInt(), static_cast<int>(index) + 1);
+        QCOMPARE(target.value(QStringLiteral("provider")).toString(), providers.at(index));
+        QCOMPARE(target.value(QStringLiteral("session")).toString(), sessions.at(index));
+        const auto windowReview = review.value(QStringLiteral("windows")).toList().at(index).toMap();
+        const auto pane = windowReview.value(QStringLiteral("review")).toMap().value(QStringLiteral("panes")).toList().constFirst().toMap();
+        QVERIFY(pane.value(QStringLiteral("issue")).toString().contains(QStringLiteral("unavailable")));
+    }
+
+    const auto revision = review.value(QStringLiteral("revision")).toString();
+    const auto muxReviewRevision = review.value(QStringLiteral("muxReviewRevision")).toString();
+    QCOMPARE(muxReviewRevision.size(), 64);
+    QVERIFY(!fixture.manager.restoreWorkspaceSet(name, revision, true, muxReviewRevision + QStringLiteral("stale")));
+    QCOMPARE(fixture.manager.count(), 2);
+    QVERIFY(!fixture.manager.restoreWorkspaceSet(name, revision, false, muxReviewRevision));
+    QCOMPARE(fixture.manager.count(), 2);
+    QVERIFY(fixture.manager.restoreWorkspaceSet(name, revision, true, muxReviewRevision));
+    QCOMPARE(fixture.manager.count(), 4);
+    const auto finalReview = fixture.manager.reviewWorkspaceSet(name);
+    QVERIFY(fixture.manager.removeWorkspaceSet(name, finalReview.value(QStringLiteral("revision")).toString()));
+}
+
+void WindowManagerTest::quickTerminalShortcutPortal()
+{
+#if !defined(Q_OS_LINUX)
+    QSKIP("The XDG shortcut portal is a Linux desktop integration.");
+#else
+    auto bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected() || !bus.registerService(QStringLiteral("org.freedesktop.portal.Desktop")))
+        QSKIP("A private D-Bus session without a running desktop portal is required.");
+    const auto cleanup = qScopeGuard([&bus] {
+        bus.unregisterObject(QStringLiteral("/org/freedesktop/portal/desktop"));
+        bus.unregisterService(QStringLiteral("org.freedesktop.portal.Desktop"));
+    });
+    Q_UNUSED(cleanup)
+
+    FakeGlobalShortcutPortal fake;
+    QVERIFY(bus.registerObject(QStringLiteral("/org/freedesktop/portal/desktop"), &fake,
+                               QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties));
+    {
+        QuickTerminalShortcutPortal portal(QStringLiteral("Summon Quick Terminal"));
+        QSignalSpy activated(&portal, &QuickTerminalShortcutPortal::activated);
+        QTRY_VERIFY_WITH_TIMEOUT(portal.supported(), 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(portal.triggerDescription(), QStringLiteral("F12"), 3000);
+        QVERIFY(fake.receivedBinding());
+
+        fake.activateShortcut();
+        QTRY_COMPARE_WITH_TIMEOUT(activated.count(), 1, 3000);
+        QVERIFY(portal.configure());
+        QTRY_COMPARE_WITH_TIMEOUT(fake.configureCalls(), 1, 3000);
+    }
+
+    fake.setVersion(1);
+    {
+        QuickTerminalShortcutPortal portal(QStringLiteral("Summon Quick Terminal"));
+        QTRY_VERIFY_WITH_TIMEOUT(portal.supported(), 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(portal.triggerDescription(), QStringLiteral("F12"), 3000);
+        const auto bindings = fake.bindCalls();
+        QVERIFY(portal.configure());
+        QTRY_COMPARE_WITH_TIMEOUT(fake.bindCalls(), bindings + 1, 3000);
+        QCOMPARE(fake.configureCalls(), 1);
+    }
+#endif
 }
 
 void WindowManagerTest::workspaceSetPortableTemplate()
@@ -2413,7 +2616,8 @@ void WindowManagerTest::workspaceSetPortableTemplate()
     replacementReview = fixture.manager.reviewWorkspaceSetImport(importedName, file);
     QVERIFY(fixture.manager.importWorkspaceSet(importedName, file, replacementReview.value(QStringLiteral("revision")).toString(), true));
     importedReview = fixture.manager.reviewWorkspaceSet(importedName);
-    QVERIFY(fixture.manager.restoreWorkspaceSet(importedName, importedReview.value(QStringLiteral("revision")).toString(), false));
+    QVERIFY(fixture.manager.restoreWorkspaceSet(importedName, importedReview.value(QStringLiteral("revision")).toString(), false,
+                                                 importedReview.value(QStringLiteral("muxReviewRevision")).toString()));
     QCOMPARE(fixture.manager.count(), windowsBeforeImport + 2);
     importedReview = fixture.manager.reviewWorkspaceSet(importedName);
     QVERIFY(fixture.manager.removeWorkspaceSet(importedName, importedReview.value(QStringLiteral("revision")).toString()));
@@ -2898,7 +3102,8 @@ void WindowManagerTest::workspaceSetCrashRecovery()
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QCOMPARE(review.value(QStringLiteral("windows")).toList().size(), 2);
     QCOMPARE(review.value(QStringLiteral("panes")).toInt(), 2);
-    QVERIFY(fixture.manager.restoreWorkspaceSet(recoveryName, review.value(QStringLiteral("revision")).toString(), false));
+    QVERIFY(fixture.manager.restoreWorkspaceSet(recoveryName, review.value(QStringLiteral("revision")).toString(), false,
+                                                 review.value(QStringLiteral("muxReviewRevision")).toString()));
     QVERIFY(!QFileInfo::exists(recoveryPath));
     for (const auto &value : windows) {
         const auto checkpointPath = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation))
@@ -3347,6 +3552,88 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     QCOMPARE(search.hits().size(),1);
     QVERIFY(search.selectIndex(bId,0));
     QCOMPARE(b->selectionText(),unicode);
+
+    // Typing a query starts a debounced live search without pressing Enter.
+    const QString liveQuery = QStringLiteral("live-search-auto-refresh-7f3a");
+    const QString smartCaseQuery = QStringLiteral("Live-search-auto-refresh-7f3a");
+    a->feed(liveQuery.toUtf8() + QByteArray("\r\n") + smartCaseQuery.toUtf8() + QByteArray("\r\n"));
+    b->feed(liveQuery.toUpper().toUtf8() + QByteArray("\r\n"));
+    auto *historyAction = firstWindow->findChild<QObject *>(QStringLiteral("paneHistoryAction"));
+    QVERIFY(historyAction && historyAction->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(historyAction, "trigger"));
+    auto *historyDialog = firstWindow->findChild<QObject *>(QStringLiteral("paneHistorySearch"));
+    QVERIFY(historyDialog);
+    QTRY_VERIFY(historyDialog->property("visible").toBool());
+    auto *queryField = historyDialog->findChild<QObject *>(QStringLiteral("paneHistoryQuery"));
+    auto *queryItem = qobject_cast<QQuickItem *>(queryField);
+    QVERIFY(queryItem);
+    QTRY_VERIFY(queryItem->hasActiveFocus());
+    auto *searchWindow = queryItem->window();
+    QVERIFY(searchWindow);
+    for (const auto character : liveQuery)
+        QTest::keyClick(searchWindow, character.toLatin1());
+    QTRY_COMPARE(queryField->property("text").toString(), liveQuery);
+    auto *liveSearch = historyDialog->findChild<QObject *>(QStringLiteral("workspaceHistorySearch"));
+    QVERIFY(liveSearch);
+    QTRY_VERIFY_WITH_TIMEOUT(liveSearch->property("started").toBool(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!liveSearch->property("busy").toBool(), 15000);
+    const auto insensitiveHits = liveSearch->property("hits").toList();
+    QCOMPARE(insensitiveHits.size(), 2);
+    auto *matchCase = historyDialog->findChild<QObject *>(QStringLiteral("historyMatchCase"));
+    QVERIFY(matchCase);
+    QVERIFY(QMetaObject::invokeMethod(matchCase, "toggle"));
+    QVERIFY(!liveSearch->property("started").toBool());
+    QTRY_VERIFY_WITH_TIMEOUT(liveSearch->property("started").toBool(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!liveSearch->property("busy").toBool(), 15000);
+    const auto sensitiveHits = liveSearch->property("hits").toList();
+    QCOMPARE(sensitiveHits.size(), 1);
+    QCOMPARE(sensitiveHits.constFirst().toMap().value(QStringLiteral("id")).toString(), aId);
+    QVERIFY(QMetaObject::invokeMethod(matchCase, "toggle"));
+    QVERIFY(!liveSearch->property("started").toBool());
+    QTRY_VERIFY_WITH_TIMEOUT(liveSearch->property("started").toBool(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!liveSearch->property("busy").toBool(), 15000);
+    QCOMPARE(liveSearch->property("hits").toList().size(), 2);
+
+    // Smart case makes a query with uppercase text case-sensitive by default.
+    queryItem->forceActiveFocus();
+    QTest::keyClick(searchWindow, Qt::Key_A, Qt::ControlModifier);
+    for (const auto character : smartCaseQuery)
+        QTest::keyClick(searchWindow, character.toLatin1());
+    QTRY_COMPARE(queryField->property("text").toString(), smartCaseQuery);
+    QVERIFY(!liveSearch->property("started").toBool());
+    QTRY_VERIFY_WITH_TIMEOUT(liveSearch->property("started").toBool(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!liveSearch->property("busy").toBool(), 15000);
+    const auto smartCaseHits = liveSearch->property("hits").toList();
+    QCOMPARE(smartCaseHits.size(), 1);
+    QCOMPARE(smartCaseHits.constFirst().toMap().value(QStringLiteral("id")).toString(), aId);
+    QCOMPARE(smartCaseHits.constFirst().toMap().value(QStringLiteral("count")).toInt(), 1);
+    auto *smartCase = historyDialog->findChild<QObject *>(QStringLiteral("historySmartCase"));
+    QVERIFY(smartCase);
+    QVERIFY(QMetaObject::invokeMethod(smartCase, "toggle"));
+    QVERIFY(!liveSearch->property("started").toBool());
+    QTRY_VERIFY_WITH_TIMEOUT(liveSearch->property("started").toBool(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!liveSearch->property("busy").toBool(), 15000);
+    QCOMPARE(liveSearch->property("hits").toList().size(), 2);
+    QVERIFY(QMetaObject::invokeMethod(historyDialog, "close"));
+
+    // Search a long retained history in short slices while the event loop
+    // continues to deliver unrelated timers.
+    const QString longHistoryNeedle = QStringLiteral("large-history-tail-marker-51c9");
+    a->feed(QByteArray("bulk history row for mapped search\r\n").repeated(100000)
+            + longHistoryNeedle.toUtf8() + QByteArray("\r\n"));
+    int heartbeatCount = 0;
+    QTimer heartbeat;
+    heartbeat.setInterval(2);
+    connect(&heartbeat, &QTimer::timeout, &heartbeat, [&heartbeatCount] { ++heartbeatCount; });
+    heartbeat.start();
+    QVERIFY(search.startFiltered(&fixture.manager, first, false, longHistoryNeedle, false, true, false));
+    QTRY_VERIFY_WITH_TIMEOUT(!search.busy(), 45000);
+    heartbeat.stop();
+    QVERIFY(heartbeatCount > 1);
+    QCOMPARE(search.limited(), 0);
+    QCOMPARE(search.hits().size(), 1);
+    QCOMPARE(search.hits().constFirst().toMap().value(QStringLiteral("id")).toString(), aId);
+
     search.cancel();
     QVERIFY(!search.started());
     QVERIFY(search.hits().isEmpty());
@@ -3908,11 +4195,14 @@ void WindowManagerTest::splitLaunchOptions()
     QVERIFY(window);
     auto *model = fixture.manager.sessions(window);
     auto *target = model->currentSession();
+    fixture.settings.setScrollbackLines(12345);
+    QTRY_COMPARE(target->scrollbackLines(), 12345);
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     QVERIFY(fixture.presets.savePreset(
         QStringLiteral("Split task"),
-        {.command = {QStringLiteral("/bin/false")}, .environment = {QStringLiteral("KWI_SESSION_ID=preset-value"), QStringLiteral("KWI_SPLIT_RECIPE=named")}}));
+        {.command = {QStringLiteral("/bin/false")}, .environment = {QStringLiteral("KWI_SESSION_ID=preset-value"), QStringLiteral("KWI_SPLIT_RECIPE=named")}},
+        true, {}, {}, 0, -1, {}, {}, QStringLiteral("beam"), 1, 777));
     const LaunchOptions options{
         .launch = {.command =
                        QStringList{
@@ -3940,6 +4230,13 @@ void WindowManagerTest::splitLaunchOptions()
     QVERIFY(created->historyText().contains(QStringLiteral("DIRECTORY=%1\n").arg(directory.path())));
     QVERIFY(created->historyText().contains(explicitPreset ? QStringLiteral("PRESET=named") : QStringLiteral("PRESET=\n")));
     QCOMPARE(created->currentPresetName(), explicitPreset ? QStringLiteral("Split task") : target->currentPresetName());
+    QCOMPARE(created->presetCursorStyle(), explicitPreset ? QStringLiteral("beam") : target->presetCursorStyle());
+    QCOMPARE(created->presetCursorBlinking(), explicitPreset ? 1 : target->presetCursorBlinking());
+    QCOMPARE(created->presetScrollbackLines(), explicitPreset ? 777 : -2);
+    QTRY_COMPARE(created->scrollbackLines(), explicitPreset ? 777 : 12345);
+    fixture.settings.setScrollbackLines(23456);
+    QTRY_COMPARE(target->scrollbackLines(), 23456);
+    QTRY_COMPARE(created->scrollbackLines(), explicitPreset ? 777 : 23456);
     QCOMPARE(fixture.manager.launch({.splitEdge = Qt::BottomEdge, .targetId = created->id()}), window);
     QCOMPARE(model->currentTab()->paneCount(), 3);
 }

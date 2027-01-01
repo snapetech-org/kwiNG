@@ -22,6 +22,7 @@
 #include <QWindow>
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <utility>
 
 namespace Kwi
@@ -241,6 +242,7 @@ public:
             result.rowOffsets.append(result.text.size());
             const auto &row = rows[y];
             const bool wrapped{frame.rowWrapped.value(y)};
+            const bool nextIsFold{y + 1 < rows.size() && y + 1 < frame.foldIds.size() && frame.foldIds.at(y + 1)};
             qsizetype length{row.size()};
             result.end = {0, y};
 
@@ -261,7 +263,7 @@ public:
                 result.end = {x + cell.width, y};
             }
 
-            if (!wrapped && y + 1 < rows.size()) {
+            if ((!wrapped || nextIsFold) && y + 1 < rows.size()) {
                 append(QStringLiteral("\n"),
                        result.end,
                        !row.isEmpty() && !rows[y + 1].isEmpty() && (row.last().flags & GhosttyQt::Selected)
@@ -300,6 +302,23 @@ public:
         return cell;
     }
 
+    QPoint physicalCellForCell(QPoint cell) const
+    {
+        const auto *terminal = view();
+        if (!terminal || cell.y() < 0 || cell.y() >= terminal->m_frame.rows.size()) return {-1, -1};
+        qint64 row = cell.y() < terminal->m_frame.physicalRows.size()
+            ? terminal->m_frame.physicalRows.at(cell.y()) : -1;
+        if (row < 0 || row > std::numeric_limits<int>::max()) return {-1, -1};
+        return {qBound(0, cell.x(), qMax(0, terminal->m_frame.columns - 1)), int(row)};
+    }
+
+    QPoint physicalCellForOffset(int offset) const
+    {
+        const auto &value = content();
+        if (offset < 0 || offset >= value.cells.size()) return {-1, -1};
+        return physicalCellForCell(cellForOffset(offset));
+    }
+
     QString text(int start, int end) const override
     {
         const auto value = content().text;
@@ -336,19 +355,17 @@ public:
             return;
         }
 
-        const auto value = content();
-
         if (view()->m_frame.rows.isEmpty()) {
             return;
         }
 
-        view()->setKeyboardSelectionMode(true);
+        const auto &value = content();
         position = qBound(0, position, int(value.text.size()));
-        // Logical positions include newlines; only physical cursor/hit-test
-        // positions are normalized to the beginning of a wide glyph.
-        view()->m_keyboardCursor = position == value.text.size() ? value.end : value.cells[position];
-        const QPoint cell{view()->m_frame.glyphStart({qMin(view()->m_keyboardCursor.x(), view()->m_frame.columns - 1), view()->m_keyboardCursor.y()})};
-        view()->session()->terminal()->select(cell, cell);
+        const QPoint cell = physicalCellForCell(position == value.text.size() ? value.end : value.cells.value(position));
+        if (cell.x() < 0 || cell.y() < 0) return;
+        view()->setKeyboardSelectionMode(true);
+        view()->session()->terminal()->selectHistoryGrid(cell, cell);
+        view()->refresh();
 
         Q_EMIT view()->keyboardSelectionChanged();
     }
@@ -390,10 +407,11 @@ public:
             return;
         }
 
-        const QPoint first{cellForOffset(start)};
-        const QPoint last{cellForOffset(end - 1)};
+        const QPoint first{physicalCellForOffset(start)};
+        const QPoint last{physicalCellForOffset(end - 1)};
+        if (first.x() < 0 || first.y() < 0 || last.x() < 0 || last.y() < first.y()) return;
         view()->setKeyboardSelectionMode(false);
-        view()->session()->terminal()->select(first, last);
+        if (view()->session()->terminal()->selectHistoryGrid(first, last)) view()->refresh();
     }
 
     void removeSelection(int index) override
@@ -499,7 +517,10 @@ public:
 
     QStringList actionNames() const override
     {
-        return {QAccessibleActionInterface::setFocusAction(), QAccessibleActionInterface::showMenuAction(), selectionModeAction()};
+        QStringList actions{QAccessibleActionInterface::setFocusAction(), QAccessibleActionInterface::showMenuAction(), selectionModeAction()};
+        if (view() && view()->session() && view()->session()->terminal() && view()->session()->terminal()->hasHistoryFolds())
+            actions.append(expandFoldedOutputAction());
+        return actions;
     }
 
     void doAction(const QString &name) override
@@ -522,6 +543,9 @@ public:
             }
 
             view()->setKeyboardSelectionMode(!view()->keyboardSelectionMode());
+        } else if (view() && name == expandFoldedOutputAction() && view()->session() && view()->session()->terminal()) {
+            view()->session()->terminal()->expandAllHistoryFolds();
+            view()->refresh();
         }
     }
 
@@ -536,6 +560,11 @@ public:
     }
 
 private:
+    QString expandFoldedOutputAction() const
+    {
+        return i18nc("@action:accessibility", "Expand folded output");
+    }
+
     QString selectionModeAction() const
     {
         return view() && view()->keyboardSelectionMode()

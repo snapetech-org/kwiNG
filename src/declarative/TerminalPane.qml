@@ -16,7 +16,10 @@ TerminalComponents.Terminal {
     readonly property alias terminal: root.view
     function profileSetting(name, fallback) {
         const overrides = applicationSession?.outputWatchProfileSettings ?? ({})
-        return overrides[name] === undefined ? fallback : overrides[name]
+        if (overrides[name] !== undefined)
+            return overrides[name]
+        const preset = applicationSession?.presetProfileSettings ?? ({})
+        return preset[name] === undefined ? fallback : preset[name]
     }
 
     session: applicationSession
@@ -68,13 +71,31 @@ TerminalComponents.Terminal {
         : applicationSession?.presetBackgroundOpacity >= 0 ? applicationSession.presetBackgroundOpacity
         : settings ? settings.backgroundOpacity : 1
     view.padding: settings ? settings.padding : 1
-    view.cursorStyle: settings ? settings.cursorStyle : "block"
-    view.cursorBlinking: root.profileSetting("cursor-blink", settings ? settings.cursorBlinking : false)
+    view.cursorStyle: applicationSession?.presetCursorStyle.length ? applicationSession.presetCursorStyle
+        : settings ? settings.cursorStyle : "block"
+    view.cursorBlinking: root.profileSetting("cursor-blink", applicationSession?.presetCursorBlinking >= 0
+        ? applicationSession.presetCursorBlinking === 1 : settings ? settings.cursorBlinking : false)
     view.confirmMultilinePaste: !!applicationSession?.privilegeBoundary
         || root.profileSetting("confirm-multiline-paste", settings ? settings.confirmMultilinePaste : true)
+    view.confirmControlCodePaste: !!applicationSession?.privilegeBoundary
+        || root.profileSetting("confirm-control-code-paste", true)
+    view.confirmLargePaste: !!applicationSession?.privilegeBoundary
+        || root.profileSetting("confirm-large-paste", false)
     view.copyOnSelect: root.profileSetting("copy-on-select", settings ? settings.copyOnSelect : false)
     view.shortcutMode: settings ? settings.shortcutMode : 0
     view.requireCtrlForLinks: root.profileSetting("require-ctrl-for-links", settings ? settings.requireCtrlForLinks : true)
+
+    Rectangle {
+        objectName: "inactivePaneDimOverlay"
+        parent: root.view
+        anchors.fill: parent
+        z: 100
+        visible: !root.activePane && root.settings && root.settings.inactivePaneDim > 0
+        color: root.view.backgroundColor
+        opacity: root.settings ? root.settings.inactivePaneDim / 100 : 0
+        enabled: false
+        Accessible.ignored: true
+    }
 
     Rectangle {
         id: inputBufferBadge

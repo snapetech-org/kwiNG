@@ -11,12 +11,22 @@
 
 #include <KLocalizedString>
 #include <QCoreApplication>
+#include <QAbstractButton>
+#include <QApplication>
+#include <QBuffer>
+#include <QClipboard>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QProcess>
 #include <QPointer>
+#include <QMessageBox>
+#include <QMimeData>
+#include <QImageReader>
+#include <QPixmap>
+#include <QPushButton>
+#include <QThread>
 #include <QTimer>
 #include <QVector>
 #include <algorithm>
@@ -28,6 +38,7 @@ namespace
 {
 constexpr qsizetype MaxCoprocessPipeBytes{64 * 1024};
 constexpr qsizetype MaxCoprocessExpandedBytes{4 * 1024};
+constexpr qsizetype MaxTerminalClipboardReadBytes{64 * 1024 * 1024};
 
 std::optional<QStringList> outputWatchProcessArguments(const QString &command, const QStringList &captures)
 {
@@ -106,6 +117,29 @@ QString remoteDirectoryUrl(const QString &path, const QString &host)
     const auto encoded = url.toString(QUrl::FullyEncoded);
     return encoded.size() <= 4096 ? encoded : QString{};
 }
+
+QString clipboardTextPreview(QString text)
+{
+    for (QChar &character : text) {
+        if (character.isNonCharacter() || character == QLatin1Char('<') || character == QLatin1Char('>') || character == QLatin1Char('&')
+            || character.category() == QChar::Other_Format
+            || (character.category() == QChar::Other_Control && character != QLatin1Char('\n') && character != QLatin1Char('\r')
+                && character != QLatin1Char('\t'))) {
+            if (character == QLatin1Char('<')) character = QChar(0x2039);
+            else if (character == QLatin1Char('>')) character = QChar(0x203A);
+            else if (character == QLatin1Char('&')) character = QChar(0xFF06);
+            else character = QLatin1Char(' ');
+        }
+    }
+    text.replace(QLatin1Char('\r'), QLatin1Char(' '));
+    text.replace(QLatin1Char('\n'), QLatin1Char(' '));
+    if (text.size() > 240) {
+        text.truncate(240);
+        if (!text.isEmpty() && text.back().isHighSurrogate()) text.chop(1);
+        text.append(QChar(0x2026));
+    }
+    return text;
+}
 }
 
 TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *presets, QObject *parent)
@@ -114,18 +148,16 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
     , m_presets{presets}
 {
     Q_ASSERT(settings && presets);
+    Session::setClipboardReadHandler([this](const GhosttyQt::ClipboardReadRequest &request) { return readTerminalClipboard(request); });
     refreshPreset();
-    setScrollbackLines(settings->scrollbackLines());
     setSilenceSeconds(settings->silenceSeconds());
-    Session::setSixelScrollsRight(settings->sixelScrollsRight());
+    Session::setSixelScrollsRight(effectiveSixelScrollsRight());
 
     connect(settings, &TerminalSettings::scrollbackLinesChanged, this, [this] {
-        setScrollbackLines(m_settings->scrollbackLines());
+        if (m_preset.scrollbackLines == -2) setScrollbackLines(m_settings->scrollbackLines());
     });
     connect(settings, &TerminalSettings::sixelScrollsRightChanged, this, [this] {
-        const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("sixel-scrolls-right"));
-        Session::setSixelScrollsRight(override == m_outputWatchProfileOverrides.cend()
-            ? m_settings->sixelScrollsRight() : override.value());
+        Session::setSixelScrollsRight(effectiveSixelScrollsRight());
     });
     connect(settings, &TerminalSettings::silenceSecondsChanged, this, [this] {
         setSilenceSeconds(m_settings->silenceSeconds());
@@ -181,6 +213,7 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
         refreshPrivilege();
     });
     connect(this, &Session::outputChunkReceived, this, [this](const QByteArray &bytes) {
+        m_outputRowCheckpoints.clear();
         m_directoryUrlBeforeChunk = !m_reportedRemoteDirectoryUrl.isEmpty() ? m_reportedRemoteDirectoryUrl
             : terminal() ? terminal()->workingDirectoryUrl() : QString{};
         m_localDirectoryBeforeChunk = commandHistoryDirectory();
@@ -349,8 +382,14 @@ TerminalSession::TerminalSession(TerminalSettings *settings, TerminalPresets *pr
             }
         }
     });
+    connect(this, &Session::outputRowCheckpoint, this, [this](int lineIndex, int physicalRow, bool exact) {
+        if (lineIndex < 0 || lineIndex > 4096) return;
+        if (m_outputRowCheckpoints.size() <= lineIndex) m_outputRowCheckpoints.resize(lineIndex + 1);
+        m_outputRowCheckpoints[lineIndex] = {physicalRow, exact};
+    });
     connect(this, &Session::outputChunkProcessed, this, [this](const QByteArray &bytes) {
         matchOutputRules(bytes);
+        m_outputRowCheckpoints.clear();
         const auto previousContext = m_commands.context().revision;
         const auto previousEntriesIntoPrivilege = m_commands.context().privilegeEntries;
         bool failed = false;
@@ -732,7 +771,8 @@ bool TerminalSession::beginRecording(bool wallClock,int segments)
         return false;
     }
     auto writer = std::make_unique<RecordingStore::Writer>();
-    if (!writer->start(gridSize(),wallClock,segments)) {
+    const auto recordingHost=hasSshInfo()?sshHostName():QString{};
+    if (!writer->start(gridSize(),wallClock,segments,recordingHost)) {
         m_recordingStatus = i18n("Recording unavailable: check local storage and recording limits.");
         Q_EMIT recordingChanged();
         return false;
@@ -974,6 +1014,15 @@ bool TerminalSession::hasArmedOutputRule() const
     return false;
 }
 
+bool TerminalSession::requiresOutputRowCheckpoints() const
+{
+    return !privatePane() && std::any_of(m_outputRules.cbegin(), m_outputRules.cend(), [](const OutputRule &rule) {
+        return rule.armed && rule.regex
+            && (rule.action == QLatin1String("fold-to-named-mark") || rule.action == QLatin1String("set-named-mark")
+                || rule.action == QLatin1String("set-mark") || rule.action == QLatin1String("set-mark-stop-scroll"));
+    });
+}
+
 QVariantList TerminalSession::outputRules() const
 {
     if (privatePane()) return {};
@@ -1065,6 +1114,7 @@ bool TerminalSession::addConfiguredComposedOutputRule(const QString &name,const 
        !WorkflowStore::validName(name) || !WorkflowStore::validWatchConditions(terms,mode)
        ||!WorkflowStore::validWatchAction(action,valueTemplate,variableName)||action==QStringLiteral("capture-output")
        ||action==QStringLiteral("make-hyperlink")||action==QStringLiteral("annotate")||action==QStringLiteral("change-style")
+       ||action==QStringLiteral("fold-to-named-mark")
        ||action==QStringLiteral("report-directory")||action==QStringLiteral("report-user-host")
        ||action==QStringLiteral("report-prompt")
        ||action==QStringLiteral("open-credential-vault")
@@ -1086,6 +1136,7 @@ bool TerminalSession::addConfiguredEventOutputRule(const QString &name, const QS
     if (privatePane() || state() != State::Running || m_outputRules.size() >= 8 || !WorkflowStore::validName(name)
         || !WorkflowStore::validWatchEvent(eventType, eventFilter)
         || !WorkflowStore::validWatchAction(action, valueTemplate, variableName)
+        || action == QStringLiteral("fold-to-named-mark")
         || action == QStringLiteral("make-hyperlink")
         || action == QStringLiteral("annotate")
         || action == QStringLiteral("change-style")
@@ -1283,7 +1334,7 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
         return rule.regex&&rule.armed&&!rule.jobFilter.isEmpty();
     });
     const QString foregroundName=needsForegroundName?foregroundCommandName():QString{};
-    struct Match { bool matched{}; QStringList captures; QString line; };
+    struct Match { bool matched{}; QStringList captures; QString line; int lineIndex{-1}; };
     QVector<Match> matches(m_outputRules.size());
     QList<int> regexChecks(m_outputRules.size(),0);
     bool changed=false;
@@ -1313,7 +1364,9 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
     }
     const bool regexArmed=std::any_of(m_outputRules.cbegin(),m_outputRules.cend(),[](const OutputRule &rule){return rule.regex&&rule.armed;});
     if(regexArmed){
-        for(const char byte:bytes){
+        int lineIndex{};
+        for(qsizetype byteIndex=0;byteIndex<bytes.size();++byteIndex){
+            const char byte=bytes.at(byteIndex);
             if(byte=='\n'){
                 for(qsizetype index=0;index<m_outputRules.size();++index){
                     const auto &rule=m_outputRules[index];
@@ -1325,12 +1378,13 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
                     if(!captures.isEmpty()){
                         matches[index]={true,captures,
                             rule.action==QStringLiteral("capture-output")||rule.action==QStringLiteral("annotate")
-                                ? QString::fromUtf8(m_ruleLine) : QString{}};
+                                ? QString::fromUtf8(m_ruleLine) : QString{},lineIndex};
                         if(rule.instant)m_outputRules[index].instantFiredLine=true;
                     }
                 }
                 m_ruleLine.clear();m_ruleLineOverflowed=false;
                 for(auto &rule:m_outputRules)rule.instantFiredLine=false;
+                ++lineIndex;
             }else if(!m_ruleLineOverflowed){
                 if(m_ruleLine.size()<MaxRegexWatchLine)m_ruleLine.append(byte);
                 else {m_ruleLine.clear();m_ruleLineOverflowed=true;}
@@ -1346,18 +1400,23 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
                 if(!captures.isEmpty()){
                     matches[index]={true,captures,
                         rule.action==QStringLiteral("capture-output")||rule.action==QStringLiteral("annotate")
-                            ? QString::fromUtf8(m_ruleLine) : QString{}};
+                            ? QString::fromUtf8(m_ruleLine) : QString{},lineIndex};
                     rule.instantFiredLine=true;
                 }
             }
         }
     }
-    const auto fire=[&](OutputRule &rule,const QStringList &captures,const QString &line){
+    const auto fire=[&](OutputRule &rule,const QStringList &captures,const QString &line,int lineIndex){
         ++rule.alerts;rule.lastAlert=now;
         rule.lastMatched=QDateTime::currentDateTime().toString(Qt::ISODate);
         rule.starts.fill(-1);rule.ends.fill(-1);
         if(!rule.repeat && rule.action!=QLatin1String("report-prompt"))rule.armed=false;
         changed=true;
+        std::optional<int> matchedHistoryRow;
+        if (rule.regex && lineIndex >= 0 && lineIndex < m_outputRowCheckpoints.size()) {
+            const auto checkpoint = m_outputRowCheckpoints.at(lineIndex);
+            if (checkpoint.exact && checkpoint.row >= 0) matchedHistoryRow = checkpoint.row;
+        }
         if(rule.action==QStringLiteral("set-title")){
             setOutputWatchTitle(expandOutputWatchTemplate(rule.valueTemplate,captures,128));
         }else if(rule.action==QStringLiteral("set-status")){
@@ -1366,10 +1425,12 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
             setOutputWatchUserVariable(rule.variableName,expandOutputWatchTemplate(rule.valueTemplate,captures,2048));
         }else if(rule.action==QStringLiteral("set-mark")||rule.action==QStringLiteral("set-mark-stop-scroll")){
             addOutputWatchMark(rule.name,expandOutputWatchTemplate(rule.valueTemplate,captures,1024),
-                rule.action==QStringLiteral("set-mark-stop-scroll"));
+                rule.action==QStringLiteral("set-mark-stop-scroll"), matchedHistoryRow);
         }else if(rule.action==QStringLiteral("set-named-mark")){
             const auto markName=expandOutputWatchTemplate(rule.valueTemplate,captures,100);
-            if(WorkflowStore::validName(markName))addOutputWatchMark(markName,{},false);
+            if(WorkflowStore::validName(markName))addOutputWatchMark(markName,{},false, matchedHistoryRow);
+        }else if(rule.action==QStringLiteral("fold-to-named-mark")){
+            if(!foldOutputToNamedMark(rule.valueTemplate,captures,lineIndex))++rule.skipped;
         }else if(rule.action==QStringLiteral("capture-output")){
             captureOutputWatchLine(rule.name,line.toUtf8());
         }else if(rule.action==QStringLiteral("annotate")){
@@ -1466,7 +1527,7 @@ void TerminalSession::matchOutputRules(const QByteArray &bytes)
         if(stopped){rule.starts.fill(-1);rule.ends.fill(-1);continue;}
         if(!matches[index].matched)continue;
         if (rule.action == QLatin1String("report-prompt") && !regexWatchMatchesAtCursor(rule.expression, m_ruleLine)) continue;
-        fire(rule,matches[index].captures,matches[index].line);
+        fire(rule,matches[index].captures,matches[index].line,matches[index].lineIndex);
         stopped=rule.stopProcessing;
     }
     if(!std::any_of(m_outputRules.cbegin(),m_outputRules.cend(),[](const OutputRule &rule){return rule.eventType.isEmpty()&&rule.armed;}))
@@ -1887,8 +1948,10 @@ void TerminalSession::clearOutputWatchEffects()
 {
     if (!m_outputWatchProfileOverrides.isEmpty()) {
         const bool restoreSixelSetting = m_outputWatchProfileOverrides.contains(QStringLiteral("sixel-scrolls-right"));
+        const bool restoreClipboardWritePolicy = m_outputWatchProfileOverrides.contains(QStringLiteral("allow-terminal-clipboard-writes"));
         m_outputWatchProfileOverrides.clear();
-        if (restoreSixelSetting) Session::setSixelScrollsRight(m_settings->sixelScrollsRight());
+        if (restoreSixelSetting) Session::setSixelScrollsRight(effectiveSixelScrollsRight());
+        if (restoreClipboardWritePolicy) updateTerminalClipboardWritePolicy();
         Q_EMIT outputWatchSettingsChanged();
     }
     updateOutputWatchIdleInhibition();
@@ -2082,7 +2145,10 @@ bool TerminalSession::applyOutputWatchProfileSetting(const QString &setting, boo
         QStringLiteral("visual-bell"), QStringLiteral("cursor-blink"),
         QStringLiteral("bold-font"), QStringLiteral("bold-bright-colors"),
         QStringLiteral("sixel-scrolls-right"), QStringLiteral("confirm-multiline-paste"), QStringLiteral("copy-on-select"),
+        QStringLiteral("confirm-control-code-paste"), QStringLiteral("confirm-large-paste"),
         QStringLiteral("require-ctrl-for-links"), QStringLiteral("allow-bracketed-paste"),
+        QStringLiteral("allow-terminal-clipboard-writes"), QStringLiteral("allow-terminal-clipboard-reads"),
+        QStringLiteral("allow-terminal-primary-reads"),
         QStringLiteral("allow-alternate-scroll"), QStringLiteral("allow-application-title"),
         QStringLiteral("allow-mouse-reporting"), QStringLiteral("allow-mouse-wheel-reporting"),
         QStringLiteral("restrict-mouse-reporting-to-alternate-screen"),
@@ -2092,6 +2158,8 @@ bool TerminalSession::applyOutputWatchProfileSetting(const QString &setting, boo
         if (existing == m_outputWatchProfileOverrides.cend() || existing.value() != enabled) {
             m_outputWatchProfileOverrides.insert(setting, enabled);
             if (setting == QLatin1String("sixel-scrolls-right")) Session::setSixelScrollsRight(enabled);
+            if (setting == QLatin1String("allow-terminal-clipboard-writes")) updateTerminalClipboardWritePolicy();
+            if (setting == QLatin1String("allow-application-title") && !enabled) clearApplicationTitle();
             Q_EMIT outputWatchSettingsChanged();
         }
         return m_outputWatchProfileOverrides.value(setting) == enabled;
@@ -2198,33 +2266,230 @@ QVariantMap TerminalSession::outputWatchProfileSettings() const
     return result;
 }
 
+QVariantMap TerminalSession::presetProfileSettings() const
+{
+    QVariantMap result;
+    const auto add = [&result](const QString &name, int value) {
+        if (value >= 0) result.insert(name, value == 1);
+    };
+    add(QStringLiteral("show-scrollbar"), m_preset.interaction.showScrollbar);
+    add(QStringLiteral("auto-hide-scrollbar"), m_preset.interaction.autoHideScrollbar);
+    add(QStringLiteral("visual-bell"), m_preset.interaction.visualBell);
+    add(QStringLiteral("bold-font"), m_preset.interaction.boldFont);
+    add(QStringLiteral("bold-bright-colors"), m_preset.interaction.boldBrightColors);
+    add(QStringLiteral("sixel-scrolls-right"), m_preset.interaction.sixelScrollsRight);
+    add(QStringLiteral("confirm-multiline-paste"), m_preset.interaction.confirmMultilinePaste);
+    add(QStringLiteral("confirm-control-code-paste"), m_preset.interaction.confirmControlCodePaste);
+    add(QStringLiteral("confirm-large-paste"), m_preset.interaction.confirmLargePaste);
+    add(QStringLiteral("copy-on-select"), m_preset.interaction.copyOnSelect);
+    add(QStringLiteral("require-ctrl-for-links"), m_preset.interaction.requireCtrlForLinks);
+    add(QStringLiteral("allow-bracketed-paste"), m_preset.interaction.allowBracketedPaste);
+    add(QStringLiteral("allow-terminal-clipboard-writes"), m_preset.interaction.allowTerminalClipboardWrites);
+    add(QStringLiteral("allow-terminal-clipboard-reads"), m_preset.interaction.allowTerminalClipboardReads);
+    add(QStringLiteral("allow-terminal-primary-reads"), m_preset.interaction.allowTerminalPrimaryReads);
+    return result;
+}
+
+bool TerminalSession::effectiveSixelScrollsRight() const
+{
+    const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("sixel-scrolls-right"));
+    if (override != m_outputWatchProfileOverrides.cend()) return override.value();
+    if (m_preset.interaction.sixelScrollsRight >= 0) return m_preset.interaction.sixelScrollsRight == 1;
+    return m_settings->sixelScrollsRight();
+}
+
 bool TerminalSession::bracketedPasteEnabled() const
 {
     if (!Session::bracketedPasteEnabled()) return false;
     const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-bracketed-paste"));
-    return override == m_outputWatchProfileOverrides.cend() || override.value();
+    if (override != m_outputWatchProfileOverrides.cend()) return override.value();
+    return m_preset.interaction.allowBracketedPaste != 0;
+}
+
+bool TerminalSession::effectiveTerminalClipboardWritesEnabled() const
+{
+    const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-terminal-clipboard-writes"));
+    if (override != m_outputWatchProfileOverrides.cend()) return override.value();
+    return m_preset.interaction.allowTerminalClipboardWrites != 0;
+}
+
+int TerminalSession::effectiveTerminalClipboardReadPolicy(QClipboard::Mode location) const
+{
+    const bool primary = location == QClipboard::Selection;
+    const QString key = primary ? QStringLiteral("allow-terminal-primary-reads") : QStringLiteral("allow-terminal-clipboard-reads");
+    const auto override = m_outputWatchProfileOverrides.constFind(key);
+    if (override != m_outputWatchProfileOverrides.cend()) return override.value() ? 1 : 0;
+    return primary ? m_preset.interaction.allowTerminalPrimaryReads : m_preset.interaction.allowTerminalClipboardReads;
+}
+
+bool TerminalSession::clipboardPasteEventsAllowed(QClipboard::Mode location) const
+{
+    return !privatePane() && effectiveTerminalClipboardReadPolicy(location) != 0;
+}
+
+GhosttyQt::ClipboardReadReply TerminalSession::readTerminalClipboard(const GhosttyQt::ClipboardReadRequest &request)
+{
+    using ReadReply = GhosttyQt::ClipboardReadReply;
+    ReadReply denied;
+    denied.result = ReadReply::Result::Denied;
+
+    auto *clipboard = QGuiApplication::clipboard();
+    if (!clipboard) return denied;
+    if (request.location == QClipboard::Selection && !clipboard->supportsSelection()) {
+        denied.result = ReadReply::Result::Unsupported;
+        return denied;
+    }
+
+    const int policy = effectiveTerminalClipboardReadPolicy(request.location);
+    if (privatePane() || policy == 0) return denied;
+
+    const QMimeData *mimeData = clipboard->mimeData(request.location);
+    const QStringList available = mimeData ? mimeData->formats() : QStringList{};
+    if (request.listAvailable && request.mimeTypes.isEmpty()) {
+        ReadReply response;
+        response.result = ReadReply::Result::Success;
+        response.available = available;
+        return response;
+    }
+
+    ReadReply response;
+    response.available = available;
+    qsizetype totalBytes{};
+    if (mimeData) {
+        for (const QString &mime : request.mimeTypes) {
+            if (!mimeData->hasFormat(mime) && !(mime == QLatin1String("text/plain") && mimeData->hasText())) continue;
+            QByteArray bytes = mime == QLatin1String("text/plain") && !mimeData->hasFormat(mime)
+                ? mimeData->text().toUtf8()
+                : mimeData->data(mime);
+            if (bytes.size() > MaxTerminalClipboardReadBytes - totalBytes) {
+                denied.result = ReadReply::Result::IoError;
+                return denied;
+            }
+            totalBytes += bytes.size();
+            response.contents.insert(mime, std::move(bytes));
+        }
+    }
+
+    if (!request.granted && policy != 1) {
+        auto *application = qobject_cast<QApplication *>(QCoreApplication::instance());
+        if (!application || QThread::currentThread() != application->thread()) return denied;
+
+        QStringList requestedTypes = request.mimeTypes;
+        for (QString &mime : requestedTypes) mime = clipboardTextPreview(std::move(mime));
+        if (requestedTypes.isEmpty()) requestedTypes.append(i18nd("kwi", "no specific format"));
+        if (requestedTypes.size() > 12) {
+            const int remaining = requestedTypes.size() - 12;
+            requestedTypes = requestedTypes.mid(0, 12);
+            requestedTypes.append(i18nd("kwi", "and %1 more formats", remaining));
+        }
+        QString description = i18nd("kwi", "Requested formats: %1", requestedTypes.join(QStringLiteral(", ")));
+        if (mimeData && mimeData->hasText()) {
+            const QString preview = clipboardTextPreview(mimeData->text());
+            if (!preview.isEmpty()) description += QStringLiteral("\n\n") + i18nd("kwi", "Text preview: %1", preview);
+        }
+        QImage previewImage;
+        for (const QString &mime : request.mimeTypes) {
+            if (!mime.startsWith(QLatin1String("image/")) || mime == QLatin1String("image/svg+xml")) continue;
+            const auto imageData = response.contents.constFind(mime);
+            if (imageData == response.contents.cend() || imageData->isEmpty()) continue;
+            QBuffer buffer;
+            buffer.setData(*imageData);
+            if (!buffer.open(QIODevice::ReadOnly)) continue;
+            QImageReader reader(&buffer);
+            const QSize dimensions = reader.size();
+            if (!dimensions.isValid() || qint64(dimensions.width()) * dimensions.height() > 4'000'000) continue;
+            reader.setScaledSize(dimensions.scaled(QSize(256, 192), Qt::KeepAspectRatio));
+            previewImage = reader.read();
+            if (!previewImage.isNull()) {
+                description += QStringLiteral("\n\n")
+                    + i18nd("kwi", "Image preview: %1 × %2 pixels", dimensions.width(), dimensions.height());
+                break;
+            }
+        }
+
+        const QPointer<TerminalSession> guard{this};
+        const quint64 revision = m_revision;
+        const qint64 process = processId();
+        const qint64 foregroundProcess = foregroundProcessId();
+        const QString context = pasteContext();
+        const QString requester = clipboardTextPreview(request.name).trimmed();
+        QMessageBox dialog{QMessageBox::Question,
+                           i18nd("kwi", "Clipboard access requested"),
+                           i18nd("kwi", "%1 wants to read your clipboard.", requester.isEmpty() ? i18nd("kwi", "A terminal program") : requester),
+                           QMessageBox::NoButton};
+        dialog.setTextFormat(Qt::PlainText);
+        dialog.setInformativeText(description);
+        dialog.setWindowModality(Qt::ApplicationModal);
+        if (!previewImage.isNull()) dialog.setIconPixmap(QPixmap::fromImage(previewImage));
+        auto *denyButton = dialog.addButton(i18ndc("kwi", "@action:button", "Deny"), QMessageBox::RejectRole);
+        auto *allowButton = dialog.addButton(i18ndc("kwi", "@action:button", "Allow once"), QMessageBox::AcceptRole);
+        QAbstractButton *rememberButton = nullptr;
+        if (request.canRemember) {
+            rememberButton = dialog.addButton(i18ndc("kwi", "@action:button", "Allow for this session"), QMessageBox::AcceptRole);
+        }
+        dialog.setDefaultButton(qobject_cast<QPushButton *>(denyButton));
+        dialog.exec();
+        if (!guard) return denied;
+        auto *current = guard.data();
+        if (current->m_revision != revision || current->processId() != process || current->foregroundProcessId() != foregroundProcess
+            || current->pasteContext() != context || current->state() != State::Running || current->privatePane()) return denied;
+        if (dialog.clickedButton() != allowButton && dialog.clickedButton() != rememberButton) return denied;
+        response.remember = dialog.clickedButton() == rememberButton;
+    }
+
+    response.result = ReadReply::Result::Success;
+    return response;
+}
+
+void TerminalSession::updateTerminalClipboardWritePolicy()
+{
+    Session::setClipboardWritesEnabled(effectiveTerminalClipboardWritesEnabled());
 }
 
 bool TerminalSession::alternateScrollEnabled() const
 {
-    if (!Session::alternateScrollEnabled()) return false;
     const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-alternate-scroll"));
-    return override == m_outputWatchProfileOverrides.cend() || override.value();
+    const bool permitted = override == m_outputWatchProfileOverrides.cend() ? m_preset.alternateScroll != 0 : override.value();
+    if (!permitted) return false;
+    const bool applicationRequested = Session::alternateScrollEnabled();
+    const bool automatic = m_preset.automaticAlternateScroll == 1 && terminal()
+        && terminal()->isModeEnabled(GhosttyQt::Mode::AlternateScreen);
+    return applicationRequested || automatic;
+}
+
+bool TerminalSession::alternateScrollHorizontalEnabled() const
+{
+    return alternateScrollEnabled() && m_preset.restrictAlternateScrollToVertical == 0;
+}
+
+bool TerminalSession::selectionAutoscrollEnabled() const
+{
+    return m_preset.disableAlternateScreenDragAutoscroll != 1 || !terminal()
+        || !terminal()->isModeEnabled(GhosttyQt::Mode::AlternateScreen);
 }
 
 bool TerminalSession::applicationTitleChangesEnabled() const
 {
     const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-application-title"));
-    return override == m_outputWatchProfileOverrides.cend() || override.value();
+    if (override != m_outputWatchProfileOverrides.cend()) return override.value();
+    return m_preset.applicationTitleChanges < 0 || m_preset.applicationTitleChanges == 1;
+}
+
+bool TerminalSession::applicationTitleReportingEnabled() const
+{
+    return !privatePane() && m_preset.titleReporting == 1;
 }
 
 bool TerminalSession::mouseReportingEnabled() const
 {
     if (!Session::mouseReportingEnabled()) return false;
     const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-mouse-reporting"));
-    if (override != m_outputWatchProfileOverrides.cend() && !override.value()) return false;
+    const bool permitted = override == m_outputWatchProfileOverrides.cend() ? m_preset.mouseReporting != 0 : override.value();
+    if (!permitted) return false;
     const auto alternateOnly = m_outputWatchProfileOverrides.constFind(QStringLiteral("restrict-mouse-reporting-to-alternate-screen"));
-    return alternateOnly == m_outputWatchProfileOverrides.cend() || !alternateOnly.value()
+    const bool restrictToAlternate = alternateOnly == m_outputWatchProfileOverrides.cend()
+        ? m_preset.mouseAlternateScreenOnly == 1 : alternateOnly.value();
+    return !restrictToAlternate
         || (terminal() && terminal()->isModeEnabled(GhosttyQt::Mode::AlternateScreen));
 }
 
@@ -2232,14 +2497,14 @@ bool TerminalSession::mouseClickReportingEnabled() const
 {
     if (!Session::mouseClickReportingEnabled()) return false;
     const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-mouse-clicks-and-drags"));
-    return override == m_outputWatchProfileOverrides.cend() || override.value();
+    return override == m_outputWatchProfileOverrides.cend() ? m_preset.mouseClickReporting != 0 : override.value();
 }
 
 bool TerminalSession::mouseWheelReportingEnabled() const
 {
     if (!Session::mouseWheelReportingEnabled()) return false;
     const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-mouse-wheel-reporting"));
-    return override == m_outputWatchProfileOverrides.cend() || override.value();
+    return override == m_outputWatchProfileOverrides.cend() ? m_preset.mouseWheelReporting != 0 : override.value();
 }
 
 bool TerminalSession::desktopNotificationEnabled(const QString &event) const
@@ -2276,7 +2541,7 @@ bool TerminalSession::addMark(const QString &name, const QString &note)
     return createNamedMark(name, note, false);
 }
 
-bool TerminalSession::createNamedMark(const QString &name, const QString &note, bool activeCursor)
+bool TerminalSession::createNamedMark(const QString &name, const QString &note, bool activeCursor, std::optional<int> historyRow)
 {
     if (privatePane() || alternateScreen() || !terminal() || !WorkflowStore::validName(name)
         || note.size() > 1024 || !WorkflowStore::validText(note)) return false;
@@ -2288,7 +2553,7 @@ bool TerminalSession::createNamedMark(const QString &name, const QString &note, 
         if(oldest.isEmpty())return false;
         removeMark(oldest);
     }
-    const auto id = activeCursor ? createProgramMark() : createScrollbackMark();
+    const auto id = historyRow ? terminal()->markHistoryRow(*historyRow) : activeCursor ? createProgramMark() : createScrollbackMark();
     if (!id) {
         return false;
     }
@@ -2298,9 +2563,9 @@ bool TerminalSession::createNamedMark(const QString &name, const QString &note, 
     return true;
 }
 
-bool TerminalSession::addOutputWatchMark(const QString &name, const QString &note, bool stopScrolling)
+bool TerminalSession::addOutputWatchMark(const QString &name, const QString &note, bool stopScrolling, std::optional<int> historyRow)
 {
-    if (!createNamedMark(name, note, true)) return false;
+    if (!createNamedMark(name, note, true, historyRow)) return false;
     if (stopScrolling && !m_marks.isEmpty()) {
         const QString id = m_marks.constLast().toMap().value(QStringLiteral("id")).toString();
         if (!jumpToMark(id)) return false;
@@ -2309,6 +2574,33 @@ bool TerminalSession::addOutputWatchMark(const QString &name, const QString &not
         if (terminal()) terminal()->scroll(-1);
     }
     return true;
+}
+
+bool TerminalSession::foldOutputToNamedMark(const QString &nameTemplate, const QStringList &captures, int lineIndex)
+{
+    if (privatePane() || alternateScreen() || terminalOutputSuppressed() || !terminal()
+        || lineIndex < 0 || lineIndex >= m_outputRowCheckpoints.size()) return false;
+    const auto checkpoint = m_outputRowCheckpoints.at(lineIndex);
+    if (!checkpoint.exact || checkpoint.row < 0) return false;
+    const QString name = expandOutputWatchTemplate(nameTemplate, captures, 100);
+    if (!WorkflowStore::validName(name)) return false;
+
+    quint64 closestMark{};
+    int closestRow{-1};
+    for (const auto &entry : std::as_const(m_marks)) {
+        const auto mark = entry.toMap();
+        if (mark.value(QStringLiteral("name")).toString() != name) continue;
+        bool validId{};
+        const quint64 id = mark.value(QStringLiteral("id")).toString().toULongLong(&validId);
+        if (!validId) continue;
+        const auto row = terminal()->historyRowForMark(id);
+        if (row && *row < checkpoint.row && *row > closestRow) {
+            closestMark = id;
+            closestRow = *row;
+        }
+    }
+    if (!closestMark) return false;
+    return terminal()->foldHistoryFromMark(closestMark, checkpoint.row, name) != 0;
 }
 
 bool TerminalSession::editMark(const QString &id, const QString &name, const QString &note)
@@ -2407,6 +2699,21 @@ qreal TerminalSession::presetBackgroundOpacity() const
     return m_preset.backgroundOpacity;
 }
 
+QString TerminalSession::presetCursorStyle() const
+{
+    return m_preset.cursorStyle;
+}
+
+int TerminalSession::presetCursorBlinking() const
+{
+    return m_preset.cursorBlinking;
+}
+
+int TerminalSession::presetScrollbackLines() const
+{
+    return m_preset.scrollbackLines;
+}
+
 bool TerminalSession::backgroundTransparencySuppressed() const
 {
     return m_backgroundTransparencySuppressed;
@@ -2464,12 +2771,28 @@ void TerminalSession::refreshPreset()
 
 void TerminalSession::updatePreset(TerminalPreset preset)
 {
+    const bool titleChangesWereEnabled = applicationTitleChangesEnabled();
     const bool changed{m_preset.name != preset.name || m_preset.colorScheme != preset.colorScheme
                        || m_preset.lightColorScheme != preset.lightColorScheme || m_preset.darkColorScheme != preset.darkColorScheme
                        || m_preset.fontFamily != preset.fontFamily
                        || !qFuzzyCompare(m_preset.fontPointSize + 1, preset.fontPointSize + 1)
-                       || !qFuzzyCompare(m_preset.backgroundOpacity + 2, preset.backgroundOpacity + 2)};
+                       || !qFuzzyCompare(m_preset.backgroundOpacity + 2, preset.backgroundOpacity + 2)
+                       || m_preset.cursorStyle != preset.cursorStyle || m_preset.cursorBlinking != preset.cursorBlinking
+                       || m_preset.scrollbackLines != preset.scrollbackLines
+                       || m_preset.applicationTitleChanges != preset.applicationTitleChanges
+                       || m_preset.titleReporting != preset.titleReporting || m_preset.mouseReporting != preset.mouseReporting
+                       || m_preset.mouseWheelReporting != preset.mouseWheelReporting || m_preset.mouseClickReporting != preset.mouseClickReporting
+                       || m_preset.mouseAlternateScreenOnly != preset.mouseAlternateScreenOnly
+                       || m_preset.alternateScroll != preset.alternateScroll
+                       || m_preset.automaticAlternateScroll != preset.automaticAlternateScroll
+                       || m_preset.restrictAlternateScrollToVertical != preset.restrictAlternateScrollToVertical
+                       || m_preset.disableAlternateScreenDragAutoscroll != preset.disableAlternateScreenDragAutoscroll
+                       || m_preset.interaction != preset.interaction};
     m_preset = std::move(preset);
+    setScrollbackLines(m_preset.scrollbackLines == -2 ? m_settings->scrollbackLines() : m_preset.scrollbackLines);
+    Session::setSixelScrollsRight(effectiveSixelScrollsRight());
+    updateTerminalClipboardWritePolicy();
+    if (titleChangesWereEnabled && !applicationTitleChangesEnabled()) clearApplicationTitle();
 
     if (changed) {
         Q_EMIT currentPresetChanged();

@@ -9,6 +9,7 @@
 #include <QByteArrayView>
 #include <QClipboard>
 #include <QColor>
+#include <QHash>
 #include <QObject>
 #include <QPoint>
 #include <QPointF>
@@ -16,6 +17,7 @@
 #include <QSize>
 #include <QSizeF>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 #include <Qt>
 #include <array>
@@ -39,6 +41,7 @@ enum class Mode {
     AlternateScreen,
     AlternateScroll,
     SynchronizedOutput,
+    KittyPasteEvents,
 };
 
 struct KeyboardLocks {
@@ -108,6 +111,30 @@ struct ProgramStatus {
 struct Notification {
     QString title;
     QString body;
+};
+
+struct ClipboardReadRequest {
+    QClipboard::Mode location{QClipboard::Clipboard};
+    QStringList mimeTypes;
+    bool listAvailable{false};
+    QString name;
+    bool granted{false};
+    bool canRemember{false};
+};
+
+struct ClipboardReadReply {
+    enum class Result {
+        Success,
+        Denied,
+        Unsupported,
+        Busy,
+        IoError,
+    };
+
+    Result result{Result::Denied};
+    QHash<QString, QByteArray> contents;
+    QStringList available;
+    bool remember{false};
 };
 
 struct FaintColors {
@@ -198,6 +225,10 @@ public:
     // Return false when the destination is unsupported. The handler owns contents.
     using ClipboardWriteHandler = std::function<bool(std::unique_ptr<QMimeData>, QClipboard::Mode)>;
     void setClipboardWriteHandler(ClipboardWriteHandler handler);
+    void setClipboardWritesEnabled(bool enabled);
+    using ClipboardReadHandler = std::function<ClipboardReadReply(const ClipboardReadRequest &)>;
+    void setClipboardReadHandler(ClipboardReadHandler handler);
+    [[nodiscard]] QByteArray encodeClipboardPaste(QClipboard::Mode location);
 
     void scroll(qint64 rows);
     void scrollTo(quint64 offset);
@@ -205,9 +236,19 @@ public:
     void scrollPrompt(int delta);
     [[nodiscard]] quint64 markSelectionOrViewport();
     [[nodiscard]] quint64 markActiveCursor();
+    [[nodiscard]] std::optional<int> activeCursorHistoryRow() const;
+    [[nodiscard]] quint64 markHistoryRow(int row);
+    [[nodiscard]] std::optional<int> historyRowForMark(quint64 id) const;
     [[nodiscard]] bool markAvailable(quint64 id) const;
     bool scrollToMark(quint64 id);
     void removeMark(quint64 id);
+    [[nodiscard]] quint64 foldHistoryFromMark(quint64 markId, int throughRow, QString label);
+    bool expandHistoryFold(quint64 id);
+    void expandAllHistoryFolds();
+    [[nodiscard]] bool hasHistoryFolds() const;
+    [[nodiscard]] bool snapshotWithHistoryFolds(Frame &frame);
+    void scrollToProjected(quint64 offset);
+    void scrollProjected(qint64 rows);
 
     bool select(QPoint first, QPoint last, bool rectangle = false);
     bool selectionGesture(const SelectionEvent &event);
@@ -225,6 +266,7 @@ public:
     bool selectCommandOutput(int newestIndex = 1);
     [[nodiscard]] std::optional<HistoryGridRow> historyGridRow(int row) const;
     bool selectHistoryGrid(QPoint first, QPoint last);
+    [[nodiscard]] QString linkAtHistoryGrid(QPoint cell) const;
     [[nodiscard]] std::unique_ptr<HistoryReader> createHistoryReader();
     [[nodiscard]] std::unique_ptr<HistoryReader> createRecentHistoryReader(uint32_t maxRows);
 

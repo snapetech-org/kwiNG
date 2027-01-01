@@ -72,6 +72,7 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Set named mark"), value: "set-mark" },
         { label: KI18n.i18nc("@item", "Set named mark and stop scrolling"), value: "set-mark-stop-scroll" },
         { label: KI18n.i18nc("@item", "Set named mark from template"), value: "set-named-mark" },
+        { label: KI18n.i18nc("@item", "Fold output to named mark"), value: "fold-to-named-mark" },
         { label: KI18n.i18nc("@item", "Highlight matched text"), value: "highlight-text" },
         { label: KI18n.i18nc("@item", "Highlight matched line"), value: "highlight-line" },
         { label: KI18n.i18nc("@item", "Set session variable"), value: "set-variable" },
@@ -89,6 +90,9 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Show alert"), value: "show-alert" },
         { label: KI18n.i18nc("@item", "Set pane setting"), value: "set-profile-setting" }
     ]
+    readonly property var selectableActionOptions: actionOptions.filter(function(option) {
+        return option.value !== "fold-to-named-mark" || (regexMode && !eventMode)
+    })
     readonly property var paneSettingOptions: [
         { label: KI18n.i18nc("@item", "Command Timeline · Track results"), value: "command-timeline" },
         { label: KI18n.i18nc("@item", "Command Timeline · Capture command text"), value: "command-text-capture" },
@@ -101,9 +105,14 @@ Controls.Dialog {
         { label: KI18n.i18nc("@item", "Terminal · Bright colors for bold text"), value: "bold-bright-colors" },
         { label: KI18n.i18nc("@item", "Terminal · Sixel advances right"), value: "sixel-scrolls-right" },
         { label: KI18n.i18nc("@item", "Terminal · Confirm multiline paste"), value: "confirm-multiline-paste" },
+        { label: KI18n.i18nc("@item", "Terminal · Confirm paste containing control characters"), value: "confirm-control-code-paste" },
+        { label: KI18n.i18nc("@item", "Terminal · Confirm large paste"), value: "confirm-large-paste" },
         { label: KI18n.i18nc("@item", "Terminal · Copy selected text"), value: "copy-on-select" },
         { label: KI18n.i18nc("@item", "Terminal · Require Ctrl to open links"), value: "require-ctrl-for-links" },
         { label: KI18n.i18nc("@item", "Terminal · Allow applications to bracket paste"), value: "allow-bracketed-paste" },
+        { label: KI18n.i18nc("@item", "Terminal · Allow clipboard writes from programs"), value: "allow-terminal-clipboard-writes" },
+        { label: KI18n.i18nc("@item", "Terminal · Allow clipboard reads from programs"), value: "allow-terminal-clipboard-reads" },
+        { label: KI18n.i18nc("@item", "Terminal · Allow primary-selection reads from programs"), value: "allow-terminal-primary-reads" },
         { label: KI18n.i18nc("@item", "Terminal · Allow alternate mouse scrolling"), value: "allow-alternate-scroll" },
         { label: KI18n.i18nc("@item", "Terminal · Allow applications to set the pane title"), value: "allow-application-title" },
         { label: KI18n.i18nc("@item", "Terminal · Allow application mouse reporting"), value: "allow-mouse-reporting" },
@@ -515,6 +524,7 @@ Controls.Dialog {
                                 : ruleItem.modelData.action === "set-status" ? KI18n.i18nc("@info", "Set tab status")
                                 : ruleItem.modelData.action === "set-mark" ? KI18n.i18nc("@info", "Set named mark")
                                 : ruleItem.modelData.action === "set-mark-stop-scroll" ? KI18n.i18nc("@info", "Set named mark and stop scrolling")
+                                : ruleItem.modelData.action === "fold-to-named-mark" ? KI18n.i18nc("@info", "Fold output to named mark")
                                 : ruleItem.modelData.action === "highlight-text" ? KI18n.i18nc("@info", "Highlight matched text")
                                 : ruleItem.modelData.action === "highlight-line" ? KI18n.i18nc("@info", "Highlight matched line")
                                 : ruleItem.modelData.action === "make-hyperlink" ? KI18n.i18nc("@info", "Make matched text a link")
@@ -950,7 +960,7 @@ Controls.Dialog {
             id: actionMode
             objectName: "outputWatchAction"
             Layout.fillWidth: true
-            model: dialog.actionOptions
+            model: dialog.selectableActionOptions
             textRole: "label"
             valueRole: "value"
             Accessible.name: KI18n.i18nc("@label", "Action for a matching watch")
@@ -966,6 +976,9 @@ Controls.Dialog {
                     variableNameField.clear();
                 } else if (currentValue === "set-named-mark") {
                     actionValue.text = "{1}";
+                    variableNameField.clear();
+                } else if (currentValue === "fold-to-named-mark") {
+                    actionValue.text = "Build";
                     variableNameField.clear();
                 } else if (currentValue === "enter-tab-group") {
                     actionValue.text = "Build {1}";
@@ -1106,6 +1119,7 @@ Controls.Dialog {
             placeholderText: actionMode.currentValue === "notify" ? KI18n.i18nc("@info:placeholder", "Optional notification body template")
                 : actionMode.currentValue === "set-mark" ? KI18n.i18nc("@info:placeholder", "Optional mark note template")
                 : actionMode.currentValue === "set-named-mark" ? KI18n.i18nc("@info:placeholder", "Mark name template, such as Build {1}")
+                : actionMode.currentValue === "fold-to-named-mark" ? KI18n.i18nc("@info:placeholder", "Existing named mark, such as Build {1}")
                 : actionMode.currentValue === "set-title" ? KI18n.i18nc("@info:placeholder", "Title template, such as Build {1}")
                 : actionMode.currentValue === "set-status" ? KI18n.i18nc("@info:placeholder", "Tab status template")
                 : actionMode.currentValue === "set-tab-color" ? KI18n.i18nc("@info:placeholder", "Hex color such as #2a7fff; empty clears tab color")
@@ -1134,6 +1148,12 @@ Controls.Dialog {
             visible: actionMode.currentValue === "set-named-mark"
             wrapMode: Text.WordWrap
             text: KI18n.i18nc("@info", "Creates a pane-local bookmark at the active terminal position. Capture substitutions form the mark name, which must be a valid name of at most 100 characters.")
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            visible: actionMode.currentValue === "fold-to-named-mark"
+            wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "Collapses retained output from the closest preceding mark with this name up to the matched line. Click the fold summary to restore the styled output. This action is available for regex watches.")
         }
         Controls.Label {
             Layout.fillWidth: true

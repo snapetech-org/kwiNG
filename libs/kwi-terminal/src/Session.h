@@ -7,6 +7,7 @@
 #include "kwiterminal_export.h"
 #include "process/PtyProcess.h"
 #include <QByteArray>
+#include <QClipboard>
 #include <QColor>
 #include <QElapsedTimer>
 #include <QList>
@@ -477,7 +478,11 @@ public:
     [[nodiscard]] bool isReadOnly() const;
     void setReadOnly(bool readOnly);
     [[nodiscard]] virtual bool bracketedPasteEnabled() const;
+    void setClipboardWritesEnabled(bool enabled);
+    void setClipboardReadHandler(GhosttyQt::Terminal::ClipboardReadHandler handler);
     [[nodiscard]] virtual bool alternateScrollEnabled() const;
+    [[nodiscard]] virtual bool alternateScrollHorizontalEnabled() const;
+    [[nodiscard]] virtual bool selectionAutoscrollEnabled() const;
     [[nodiscard]] virtual bool applicationTitleChangesEnabled() const;
     [[nodiscard]] virtual bool mouseReportingEnabled() const;
     [[nodiscard]] virtual bool mouseClickReportingEnabled() const;
@@ -537,6 +542,14 @@ public:
      * \sa TerminalView::requestPaste(), TerminalView::multilinePasteRequested()
      */
     Q_INVOKABLE bool pasteApprovedText(const QString &text);
+    bool pasteClipboard(QClipboard::Mode location, const QString &clipboardText);
+    /*!
+     * \qmlmethod string Session::sanitizedPasteText(string text)
+     * Returns the exact text pasteApprovedText() will send after filtering
+     * unsafe control characters and normalizing line endings.
+     */
+    Q_INVOKABLE QString sanitizedPasteText(const QString &text) const;
+    [[nodiscard]] static bool containsUnsafePasteControlCodes(const QString &text);
     /*!
      * \qmlmethod string Session::historyText()
      * Returns the active screen's retained text, including its scrollback.
@@ -623,6 +636,7 @@ Q_SIGNALS:
      */
     void exited(int code);
     void applicationTitleChanged();
+    void protocolReplyRequested(const QByteArray &bytes);
     void launchedProgramNameChanged();
     void workingDirectoryChanged(const QString &directory);
     void sshInfoChanged();
@@ -653,6 +667,9 @@ Q_SIGNALS:
     // Output after terminal handling. A silent coprocess can divert bytes away
     // from the visible screen while preserving session event processing.
     void outputChunkProcessed(const QByteArray &bytes);
+    // Exact retained-row checkpoints are emitted only while a consumer has an
+    // output action that needs to bind a regex match to its rendered line.
+    void outputRowCheckpoint(int lineIndex, int physicalRow, bool exact);
     void programMarkRequested();
     void historyDiscarded();
     /*!
@@ -686,7 +703,17 @@ Q_SIGNALS:
     void outputWatchHighlightsChanged();
     void outputWatchLinksChanged();
 
+protected:
+    [[nodiscard]] virtual bool clipboardPasteEventsAllowed(QClipboard::Mode location) const;
+    [[nodiscard]] virtual bool requiresOutputRowCheckpoints() const { return false; }
+    [[nodiscard]] virtual bool applicationTitleReportingEnabled() const { return false; }
+    void clearApplicationTitle();
+
 private:
+    enum class TitleReportParserState : quint8 { Ground, Escape, Csi, Osc, OscEscape, ControlString, ControlStringEscape };
+    [[nodiscard]] QList<qsizetype> processTitleReportRequests(const QByteArray &bytes);
+    [[nodiscard]] bool feedTerminalBytes(const QByteArray &bytes);
+
     friend class TerminalView;
     QPointer<TerminalView> m_view;
 
@@ -721,6 +748,8 @@ private:
     QString m_error;
     QString m_applicationTitle;
     bool m_hasApplicationTitle{false};
+    TitleReportParserState m_titleReportParserState{TitleReportParserState::Ground};
+    QByteArray m_titleReportCsi;
     QString m_launchedProgramName;
     QString m_currentDirectory;
     QString m_reportedWorkingDirectory;
@@ -742,6 +771,8 @@ private:
     bool m_inputBufferOverflowed{false};
     QByteArray m_bufferedInput;
     bool m_terminalOutputSuppressed{false};
+    int m_outputCheckpointLineStartRow{-1};
+    bool m_outputCheckpointLineExact{true};
     qreal m_zoomOffset{0};
     GhosttyQt::Progress m_progress;
     int m_columns{80};

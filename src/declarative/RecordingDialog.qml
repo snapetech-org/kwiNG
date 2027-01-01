@@ -18,8 +18,11 @@ Controls.Dialog {
     property TerminalSession targetSession: null
     property var records: []
     property string message: ""
+    property string metadataRevision: ""
     property bool confirmingDelete: false
-    readonly property string selectedId: listBox.currentIndex >= 0 ? records[listBox.currentIndex]?.id ?? "" : ""
+    readonly property var visibleRecords: player.filterEntries(records, recordingFilter.text,
+        KI18n.i18nc("@info", "Timestamped log"), KI18n.i18nc("@info", "Visual recording"))
+    readonly property string selectedId: listBox.currentIndex >= 0 ? visibleRecords[listBox.currentIndex]?.id ?? "" : ""
 
     objectName: "recordingDialog"
     title: KI18n.i18nc("@title:window", "Terminal Recordings")
@@ -77,9 +80,33 @@ Controls.Dialog {
 
     function refresh(): void {
         player.clear();
-        records = player.entries();
+        records = orderedRecordings();
         listBox.currentIndex = -1;
         confirmingDelete = false;
+        metadataRevision = "";
+        recordingNote.text = "";
+        bookmarkCheck.checked = false;
+    }
+
+    function loadSelectedMetadata(): void {
+        const record = listBox.currentIndex >= 0 ? visibleRecords[listBox.currentIndex] : null;
+        metadataRevision = record?.metadataRevision ?? "";
+        recordingNote.text = record?.note ?? "";
+        bookmarkCheck.checked = record?.bookmarked ?? false;
+    }
+
+    function saveRecordingMetadata(): void {
+        if (!selectedId || !metadataRevision)
+            return;
+        if (!player.updateMetadata(selectedId, recordingNote.text, bookmarkCheck.checked, metadataRevision)) {
+            message = KI18n.i18nc("@info", "The recording details changed elsewhere or could not be saved. Refresh and review the current details before retrying.");
+            return;
+        }
+        const id = selectedId;
+        records = orderedRecordings();
+        listBox.currentIndex = visibleRecords.findIndex(record => record.id === id);
+        loadSelectedMetadata();
+        message = KI18n.i18nc("@info", "Recording details saved locally.");
     }
 
     function recordingUnavailableReason(): string {
@@ -96,10 +123,15 @@ Controls.Dialog {
         return String(minutes) + ":" + String(seconds % 60).padStart(2, "0");
     }
 
+    function orderedRecordings(): var {
+        return player.entries().sort((left, right) => Number(right.bookmarked) - Number(left.bookmarked));
+    }
+
     onAboutToShow: {
         targetSession = session;
         message = "";
         segments.value = 1;
+        recordingFilter.clear();
         refresh();
     }
     onClosed: {
@@ -107,6 +139,7 @@ Controls.Dialog {
         records = [];
         logDestination.close(); logDestination.reviewedIds = [];
         castSource.close(); castDestination.close(); castDestination.reviewedId = "";
+        recordingFilter.clear();
         targetSession = null;
     }
 
@@ -200,18 +233,47 @@ Controls.Dialog {
             wrapMode: Text.WordWrap
         }
 
+        Controls.TextField {
+            id: recordingFilter
+            objectName: "recordingFilterField"
+            Layout.fillWidth: true
+            maximumLength: 256
+            placeholderText: KI18n.i18nc("@label:placeholder", "Search recordings by host, date, note, segment, or type…")
+            Accessible.name: KI18n.i18nc("@info:accessibility", "Search saved recordings")
+            onTextEdited: {
+                player.clear();
+                listBox.currentIndex = -1;
+                dialog.metadataRevision = "";
+                dialog.confirmingDelete = false;
+                recordingNote.text = "";
+                bookmarkCheck.checked = false;
+            }
+        }
+        Controls.Label {
+            visible: recordingFilter.text.length > 0 && dialog.visibleRecords.length === 0
+            Layout.fillWidth: true
+            text: KI18n.i18nc("@info", "No saved recordings match every search term.")
+            wrapMode: Text.WordWrap
+        }
+
         RowLayout {
             Layout.fillWidth: true
             Controls.ComboBox {
                 id: listBox
                 Layout.fillWidth: true
-                model: dialog.records.map(record => record.started + " · " + (record.group ? KI18n.i18nc("@info","Capture %1 · segment %2",record.group.slice(0,8),record.segment) + " · " : "") + (record.wallClock ? KI18n.i18nc("@info", "Timestamped log") + " · " : "") + Math.ceil(record.size / 1024) + " KiB")
+                model: dialog.visibleRecords.map(record => (record.bookmarked ? "★ " : "") + record.started
+                    + (record.group ? " · " + KI18n.i18nc("@info","Capture %1 · segment %2",record.group.slice(0,8),record.segment) : "")
+                    + (record.host ? " · " + TextFormatting.escapeBidiControls(record.host) : "")
+                    + (record.wallClock ? " · " + KI18n.i18nc("@info", "Timestamped log") : "")
+                    + (record.note ? " · " + TextFormatting.escapeBidiControls(record.note.replace(/\s+/g, " ")).slice(0, 60) : "")
+                    + " · " + Math.ceil(record.size / 1024) + " KiB")
                 displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Choose a saved recording…") : currentText
                 Accessible.name: KI18n.i18nc("@info:accessibility", "Saved recordings")
                 onActivated: {
                     dialog.confirmingDelete = false;
                     dialog.message = "";
                     player.load(dialog.selectedId);
+                    dialog.loadSelectedMetadata();
                 }
             }
             Controls.Button {
@@ -232,6 +294,51 @@ Controls.Dialog {
                     dialog.refresh();
                     dialog.message = ok ? KI18n.i18nc("@info", "Recording deleted.") : KI18n.i18nc("@info", "Could not delete the recording.");
                 }
+            }
+        }
+
+        RowLayout {
+            visible: dialog.selectedId.length > 0
+            Layout.fillWidth: true
+            Controls.CheckBox {
+                id: bookmarkCheck
+                objectName: "recordingBookmarkCheckBox"
+                text: KI18n.i18nc("@option:check", "Bookmark recording")
+                enabled: dialog.selectedId.length > 0
+                Accessible.name: text
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: KI18n.i18nc("@info", "Bookmarked recordings sort first. kwiNG never removes saved recordings automatically.")
+            }
+        }
+        Controls.TextArea {
+            id: recordingNote
+            objectName: "recordingNoteTextArea"
+            visible: dialog.selectedId.length > 0
+            Layout.fillWidth: true
+            Layout.preferredHeight: Kirigami.Units.gridUnit * 3
+            enabled: dialog.selectedId.length > 0
+            maximumLength: 1024
+            placeholderText: KI18n.i18nc("@label:placeholder", "Add a note to this saved recording…")
+            textFormat: TextEdit.PlainText
+            wrapMode: TextEdit.Wrap
+            Accessible.name: KI18n.i18nc("@info:accessibility", "Saved recording note")
+        }
+        RowLayout {
+            visible: dialog.selectedId.length > 0
+            Layout.fillWidth: true
+            Controls.Button {
+                objectName: "saveRecordingDetailsButton"
+                text: KI18n.i18nc("@action:button", "Save Details")
+                enabled: dialog.selectedId.length > 0 && !!dialog.metadataRevision
+                onClicked: dialog.saveRecordingMetadata()
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: KI18n.i18nc("@info", "Notes are stored with this recording on this device and are not included in portable exports.")
             }
         }
 

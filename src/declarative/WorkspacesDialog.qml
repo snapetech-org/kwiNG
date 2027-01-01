@@ -545,7 +545,9 @@ Controls.Dialog {
                     : !!workspaceSetDialog.setReview.needsReplacement
                         && !workspaceSetDialog.selectedSetIsLive && !workspaceSetDialog.selectedSetHasRunningGroup
                 text: workspaceSetDialog.importingSet ? KI18n.i18nc("@option:check", "Replace the existing saved set")
-                    : KI18n.i18nc("@option:check", "Use Home and the default profile for unavailable panes")
+                    : workspaceSetDialog.setReview.missingMuxTargets?.length > 0
+                        ? KI18n.i18nc("@option:check", "Use fresh local shells for unavailable multiplexer sessions and other panes")
+                        : KI18n.i18nc("@option:check", "Use Home and the default profile for unavailable panes")
                 Accessible.description: KI18n.i18nc("@info", "Restored windows will start fresh local shells.")
             }
             Controls.Label {
@@ -600,7 +602,8 @@ Controls.Dialog {
                         return;
                     }
                     const ok = dialog.windowManager.restoreWorkspaceSet(workspaceSetDialog.selectedSetName,
-                        workspaceSetDialog.setReview.revision, setReplacement.checked);
+                        workspaceSetDialog.setReview.revision, setReplacement.checked,
+                        workspaceSetDialog.setReview.muxReviewRevision);
                     workspaceSetDialog.setMessage = ok
                         ? (workspaceSetDialog.selectedSetIsRecovery ? KI18n.i18nc("@info", "Recovered workspace windows opened.")
                            : KI18n.i18nc("@info", "Fresh workspace windows opened."))

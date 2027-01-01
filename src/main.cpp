@@ -13,6 +13,7 @@
 #include "settings/TerminalPresets.h"
 #include "settings/TerminalSettings.h"
 #include "StartupTrace.h"
+#include "SshProxyHelper.h"
 
 #include <KAboutData>
 #include <KColorSchemeManager>
@@ -51,6 +52,7 @@
 #include <QDBusReply>
 #endif
 #include <chrono>
+#include <cstring>
 #include <cstdio>
 #include <memory>
 #include <optional>
@@ -633,6 +635,10 @@ int runHeadlessInformationRequest(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
+    if (argc > 1 && std::strcmp(argv[1], "--kwing-internal-ssh-proxy") == 0) {
+        QCoreApplication app{argc, argv};
+        return Kwi::SshProxyHelper::run(app.arguments());
+    }
     if (isHeadlessInformationRequest(argc, argv)) {
         return runHeadlessInformationRequest(argc, argv);
     }
