@@ -2875,9 +2875,12 @@ no local test or build was run.
   `cd9ef5a` head were cancelled after capturing their statuses.
 - The separate baseline 24-hour headless idle soak is still active against
   `18e7c71` in `kwing-k01-soak-bc894ed8-attempt1.service`; it started at
-  `2027-01-01T05:04:20Z`. K01 still needs the completed soak, the 72-hour
-  candidate soak, paired performance improvement, first usable prompt,
-  compositor/hardware measurements and supported-platform matrix. Human
+  `2027-01-01T05:04:20Z`. The candidate 72-hour soak is also active against
+  `4464514b` in `kwing-k01-soak-72h-candidate-4464514b-attempt1.service`,
+  started at `2027-01-01T10:29:00Z`. The controlled first-prompt and input
+  response probe is now recorded below. K01 still needs both completed soaks,
+  a paired performance improvement meeting the 10% bar, native
+  compositor/hardware measurements and the supported-platform matrix. Human
   screen-reader and real IME qualification remain outstanding.
 
 ### January 1 Quick Select named capture actions
@@ -3003,3 +3006,72 @@ no local test or build was run.
   legacy v8 inheritance, invalid values, independent sync merging, live preset
   changes and Output Watch precedence. No local build or test was run; private
   runner validation is pending.
+
+### January 1 K01 first usable prompt and input response
+
+- Extended the prompt qualification harness to wait for the shell prompt, send
+  a safe controlled command, and measure its unique response. The app trace
+  records process-to-response and prompt-to-response intervals; the worker
+  separately records its own prompt-observation-to-input-dispatch interval.
+  Input is sent immediately by default. `--input-dwell-ms` is an explicit
+  option for compositor callback probes that need to leave time for a frame.
+  Nested headless PTY tests cover immediate input and configured dwell.
+- The first 30-trial Weston run used a fixed 250 ms worker dwell, so its
+  prompt-to-response result mostly measured harness delay. Those figures are
+  superseded by the corrected 30-trial no-dwell probe on the same
+  `4464514b` application: all **30/30** controlled inputs completed. First
+  prompt was **191.23/209.56 ms p50/p95**; prompt-to-input response was
+  **0.098/0.150 ms**; worker prompt-to-dispatch was **0.00030/0.00060 ms**;
+  process-to-input response was **191.35/209.65 ms**; and command round-trip
+  was **0.103/0.143 ms**. The no-dwell run did not request a Wayland frame
+  callback because the input response can precede the compositor callback.
+  A separate five-trial headless Weston probe with a configured 250 ms dwell
+  completed **5/5** callback checks and measured **31.47/31.89 ms p50/p95**.
+  Both probes use software rendering and controlled shell input; they do not
+  establish physical glyph presentation, keyboard latency or scanout. No
+  comparative win is claimed. Corrected records are at
+  `/home/keith/.codex/task-scratch/kwing-k01-scale-20261230/first-usable-prompt-wayland-20270101-attempt6/evidence.json` and
+  `/home/keith/.codex/task-scratch/kwing-k01-scale-20261230/first-usable-prompt-wayland-20270101-attempt7/evidence.json`.
+- A 30-pair randomized headless Weston comparison of baseline `18e7c71` and
+  the `a58aa2a6` application source completed all pairs, with first-run order
+  balanced 15/15. Paired response timings use the worker's marker observation
+  on both builds; the older baseline does not have the app's input-response
+  trace. First-prompt p50 changed **+2.26%** (95% bootstrap interval
+  **[+0.12%, +3.64%]**), prompt-to-app-frame changed **+0.39%**
+  (**[-3.33%, +1.52%]**), process-to-worker-response changed **+1.97%**
+  (**[+0.26%, +3.50%]**), worker prompt-to-response changed **+4.14%**
+  (**[-1.47%, +10.81%]**), and the Wayland frame callback changed **-0.15%**
+  (**[-1.28%, +1.26%]**). None establishes a 10% improvement. The worker
+  response measures controlled shell output, and the compositor callback is
+  pacing acknowledgment; neither establishes physical key-to-presentation
+  latency or scanout. Full pairs are at
+  `/home/keith/.codex/task-scratch/kwing-k01-scale-20261230/first-usable-prompt-paired-wayland-20270101-attempt7/paired-startup.json`.
+- The Release build, benchmark tests (**74/74**) and full headless CTest suite
+  (**69/69**) passed. The baseline 24-hour soak against `18e7c71` and candidate
+  72-hour soak against `4464514b` are both active. K01 remains open for soak
+  completion, a paired 10% improvement, native compositor and hardware
+  evidence, platform coverage, screen-reader runs and real IME qualification.
+
+### January 1 headless Orca and tab-rail accessibility qualification
+
+- The Release build ran under Xvfb with Openbox, software rendering and an
+  isolated D-Bus session. Orca **51.2** enabled accessibility and selected
+  kwiNG's application script. AT-SPI exposed the `kwiNG : sh` window, terminal,
+  application-menu button, tab controls and a tab-rail resize handle named
+  **Tab sidebar width** with keyboard instructions. The icon-only New Tab
+  button is also named **New Tab** in the accessibility tree.
+- Orca initially saw the tab-rail handle as an unknown role because QML marked
+  it `Accessible.Grip`. The handle now uses `Accessible.Splitter`, matching
+  pane dividers; AT-SPI reports it as `split pane`. The regression check
+  verifies the splitter and New Tab roles and names, plus the resize
+  description. The full headless Release CTest suite passed **69/69** and
+  benchmark tests passed **74/74**.
+- Audio was routed to a null device. This verifies Orca registration and the
+  exported accessibility tree, not audible speech behavior, Braille hardware,
+  physical display interaction or real IME behavior. K01 remains open for the
+  active 24-hour and 72-hour soaks, a paired 10% performance improvement,
+  native compositor/hardware evidence and the supported-platform matrix.
+  Evidence is retained under
+  `/home/keith/.codex/task-scratch/kwing-k01-scale-20261230/build-main-a11y-61938482/`
+  and
+  `/home/keith/.codex/task-scratch/kwing-k01-scale-20261230/orca-screen-reader-role-61938482/`.

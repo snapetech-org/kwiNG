@@ -26,7 +26,13 @@ def load_module(name: str, filename: str):
 _prompt = load_module("prompt_startup_qualification", "prompt-startup-qualification.py")
 _startup_pair = load_module("startup_pair_qualification", "startup-pair-qualification.py")
 
-BASE_METRICS = ("first_prompt_ms", "first_prompt_to_frame_ms")
+BASE_METRICS = (
+    "first_prompt_ms",
+    "first_prompt_to_frame_ms",
+    "process_to_worker_input_response_ms",
+    "worker_prompt_to_input_response_ms",
+    "first_input_round_trip_ms",
+)
 WAYLAND_METRIC = "wayland_frame_callback_ms"
 PROCESS_TO_PROMPT_FRAME_METRIC = "process_to_prompt_frame_ms"
 PROCESS_TO_WAYLAND_CALLBACK_METRIC = "process_to_wayland_frame_callback_ms"
@@ -60,8 +66,17 @@ def validate_trial(record: dict[str, object], wayland_frame_callback: bool) -> N
             value = float(record[metric])
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError(f"prompt trial is missing numeric {metric}") from error
-        if value <= 0:
+        if metric == "prompt_to_input_dispatch_ms":
+            if value < 0:
+                raise ValueError("prompt_to_input_dispatch_ms must not be negative")
+        elif value <= 0:
             raise ValueError(f"{metric} must be positive")
+    try:
+        input_dispatch = float(record["prompt_to_input_dispatch_ms"])
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError("prompt trial is missing numeric prompt_to_input_dispatch_ms") from error
+    if input_dispatch < 0:
+        raise ValueError("prompt_to_input_dispatch_ms must not be negative")
 
 
 def summarize_pairs(
@@ -110,6 +125,7 @@ def main() -> int:
     parser.add_argument("--after-revision", default="unspecified")
     parser.add_argument("--repeats", type=int, default=30)
     parser.add_argument("--timeout", type=int, default=20)
+    parser.add_argument("--input-dwell-ms", type=int, default=0)
     parser.add_argument("--seed", type=int, default=49_031)
     parser.add_argument("--wayland-frame-callback", action="store_true")
     parser.add_argument("--out", type=Path, required=True)
@@ -118,8 +134,8 @@ def main() -> int:
         orders = trial_orders(options.repeats, options.seed)
     except ValueError as error:
         parser.error(str(error))
-    if not 5 <= options.timeout <= 60:
-        parser.error("timeout must be in 5–60 seconds")
+    if not 5 <= options.timeout <= 60 or not 0 <= options.input_dwell_ms <= 5000:
+        parser.error("timeout must be in 5–60 seconds and input dwell in 0–5000 ms")
 
     binaries = {"before": options.before.resolve(), "after": options.after.resolve()}
     for label, binary in binaries.items():
@@ -137,6 +153,8 @@ def main() -> int:
             binaries[label],
             options.timeout,
             wayland_frame_callback=options.wayland_frame_callback,
+            input_dwell_ms=options.input_dwell_ms,
+            trace_input_response=False,
         )
         warmups.append({"revision": label, **measured})
         try:
@@ -154,6 +172,8 @@ def main() -> int:
                     binaries[label],
                     options.timeout,
                     wayland_frame_callback=options.wayland_frame_callback,
+                    input_dwell_ms=options.input_dwell_ms,
+                    trace_input_response=False,
                 )
                 pair[label] = measured
                 try:
@@ -181,11 +201,17 @@ def main() -> int:
             f"The {options.repeats}-pair design balances first-run order "
             f"{options.repeats // 2}/{options.repeats // 2}. One randomized warmup per "
             "binary is retained and excluded. Each fresh kwiNG process receives one "
-            "controlled interactive /bin/sh prompt."
+            f"controlled interactive /bin/sh prompt and controlled command after a {options.input_dwell_ms} ms dwell; "
+            "the worker leaves the shell open for 100 ms after response so the app can emit its next frame trace."
         ),
         "measurement": (
             "first_prompt_ms ends when kwiNG receives prompt bytes; "
             "first_prompt_to_frame_ms is the app's next QQuickWindow::frameSwapped; "
+            "process_to_worker_input_response_ms ends when the worker observes the unique output marker "
+            "from the first controlled shell command; worker_prompt_to_input_response_ms starts when the worker "
+            "observes the prompt; after the configured dwell, it sends the command and records "
+            "prompt_to_input_dispatch_ms; first_input_round_trip_ms begins at worker dispatch. These worker-side "
+            "metrics use the same measurement boundary for both builds, including builds without app input tracing; "
             "wayland_frame_callback_ms is the matched wl_surface.frame callback after commit. "
             "process_to_prompt_frame_ms adds first_prompt_ms and first_prompt_to_frame_ms within each trial; "
             "process_to_wayland_frame_callback_ms adds first_prompt_ms and wayland_frame_callback_ms within each trial."
@@ -196,6 +222,8 @@ def main() -> int:
         "seed": options.seed,
         "repeats": options.repeats,
         "timeout_seconds": options.timeout,
+        "input_dwell_ms": options.input_dwell_ms,
+        "post_response_frame_settle_ms": 100,
         "wayland_frame_callback": options.wayland_frame_callback,
         "before": {
             "revision": options.before_revision,
@@ -214,10 +242,13 @@ def main() -> int:
         "summary": summary,
         "complete": complete,
         "caveat": (
-            "Prompt time ends at app receipt of prompt bytes, not glyph presentation or first usable input. "
+            "The first command response is a headless functional-use proxy after the configured dwell "
+            "(zero by default) and dispatch when the benchmark worker observes the prompt; paired response and "
+            "dispatch metrics are worker-observed on both builds. "
+            "not proof that prompt glyphs were physically presented. "
             "frameSwapped is app-internal. A Wayland frame callback is compositor pacing acknowledgment, "
             "not wp_presentation feedback or physical scanout. Cumulative metrics are paired sums of "
-            "separately measured intervals; the Wayland total is a composite, not one end-to-end clock "
+            "separately measured intervals; the frame totals are composites, not one end-to-end clock "
             "sample. A headless Weston result does not qualify a named reference display or native hardware."
         ),
     }
