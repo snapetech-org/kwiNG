@@ -153,11 +153,14 @@ ApplicationWindow {
   property int inputBroadcastRecipientLimit: 16
   property int currentIndex: 0
   property var groupCommandHistory: []
+  property var savedInputRecipientSets: []
   property var inputRecipientFixture: []
   function currentPaneId(){return "a"}
   function tabGroups(){return ["build", "run"]}
   function addGroupCommandToHistory(command){groupCommandHistory=[command,...groupCommandHistory.filter(item=>item!==command)].slice(0,20);return true}
   function clearGroupCommandHistory(){groupCommandHistory=[]}
+  function saveInputRecipientSet(name, recipientIds){const existing=savedInputRecipientSets.findIndex(item=>item.name.toLowerCase()===name.trim().toLowerCase());if(existing<0&&savedInputRecipientSets.length>=20)return false;const sets=savedInputRecipientSets.filter(item=>item.name.toLowerCase()!==name.trim().toLowerCase());savedInputRecipientSets=[{name:name.trim(),recipientIds:recipientIds.slice()},...sets];return true}
+  function removeInputRecipientSet(name){const sets=savedInputRecipientSets.filter(item=>item.name.toLowerCase()!==name.toLowerCase());if(sets.length===savedInputRecipientSets.length)return false;savedInputRecipientSets=sets;return true}
   function startInputBroadcast(recipients, acknowledgeRemoteRisk){return acknowledgeRemoteRisk}
   function submitToPanes(recipients, command, acknowledgeRemoteRisk){return {accepted:recipients.length,failed:0,partial:0,error:""}}
   function pasteToPanes(recipients, text, acknowledgeRemoteRisk){return {accepted:recipients.length,failed:0,error:""}}
@@ -393,19 +396,20 @@ group.refresh()
 wait()
 assert props(group, "selectedIds") == []
 sample = find("sample")
+recipient_fixture = [
+    {"label": "Local", "context": "/tmp", "eligible": True, "oneShotEligible": True, "broadcastEligible": True,
+     "tabIndex": 0, "activeInTab": True, "visible": True,
+     "remote": False, "broadcastContext": "/tmp", "tabGroup": "build", "id": "a"},
+    {"label": "Remote", "context": "", "eligible": False, "oneShotEligible": True, "broadcastEligible": True,
+     "tabIndex": 0, "activeInTab": True, "visible": False,
+     "remote": True, "broadcastContext": "alice@example.test:22 (SSH alias: build)", "tabGroup": "build", "id": "remote"},
+    {"label": "Other", "context": "/srv", "eligible": True, "oneShotEligible": True, "broadcastEligible": True,
+     "tabIndex": 1, "activeInTab": True, "visible": False,
+     "remote": False, "broadcastContext": "/srv", "tabGroup": "run", "id": "other"},
+]
 sample.setProperty(
     "inputRecipientFixture",
-    [
-        {"label": "Local", "context": "/tmp", "eligible": True, "oneShotEligible": True, "broadcastEligible": True,
-         "tabIndex": 0, "activeInTab": True, "visible": True,
-         "remote": False, "broadcastContext": "/tmp", "tabGroup": "build", "id": "a"},
-        {"label": "Remote", "context": "", "eligible": False, "oneShotEligible": True, "broadcastEligible": True,
-         "tabIndex": 0, "activeInTab": True, "visible": False,
-         "remote": True, "broadcastContext": "alice@example.test:22 (SSH alias: build)", "tabGroup": "build", "id": "remote"},
-        {"label": "Other", "context": "/srv", "eligible": True, "oneShotEligible": True, "broadcastEligible": True,
-         "tabIndex": 1, "activeInTab": True, "visible": False,
-         "remote": False, "broadcastContext": "/srv", "tabGroup": "run", "id": "other"},
-    ],
+    recipient_fixture,
 )
 group.refresh()
 group.selectAllEligibleRecipients()
@@ -423,12 +427,31 @@ assert props(group, "selectedIds") == ["a", "remote"]
 assert props(group, "hasRemoteBroadcastRecipients")
 assert not props(group, "validBroadcastSelection")
 assert not props(group, "validOneShotSelection")
+find("saveInputRecipientSet").click()
+wait()
+find("inputRecipientSetName").setProperty("text", "Build Targets")
+find("saveInputRecipientSetConfirm").click()
+wait()
+assert props(sample, "savedInputRecipientSets") == [{"name": "Build Targets", "recipientIds": ["a", "remote"]}]
+assert group.loadRecipientSet("Build Targets")
+assert props(group, "selectedIds") == ["a", "remote"]
+assert not props(group, "remoteBroadcastAcknowledged")
+sample.setProperty("inputRecipientFixture", [recipient_fixture[0], recipient_fixture[2]])
+assert not group.loadRecipientSet("Build Targets")
+assert props(group, "selectedIds") == []
+assert "unavailable or ineligible" in props(group, "message")
+sample.setProperty("inputRecipientFixture", recipient_fixture)
+assert group.loadRecipientSet("Build Targets")
+assert props(group, "selectedIds") == ["a", "remote"]
 ack = find("groupRemoteBroadcastAcknowledgement")
 ack.forceActiveFocus()
 key(Qt.Key_Space)
 assert props(group, "remoteBroadcastAcknowledged")
 assert props(group, "validBroadcastSelection")
 assert props(group, "validOneShotSelection")
+find("groupInputRecipientSetSelector").setProperty("currentIndex", 0)
+find("forgetInputRecipientSet").click()
+assert props(sample, "savedInputRecipientSets") == []
 group.refresh()
 wait()
 assert not props(group, "remoteBroadcastAcknowledged")

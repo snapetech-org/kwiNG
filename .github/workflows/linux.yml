@@ -270,12 +270,12 @@ jobs:
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software
         run: dbus-run-session -- env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$PWD/build/bin/sessionmodeltest" liveInputBroadcast
-      - name: Qualify reviewed group input and command history
+      - name: Qualify reviewed group input, history and recipient sets
         if: success()
         env:
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software
-        run: dbus-run-session -- env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$PWD/build/bin/sessionmodeltest" groupInputSubmit groupCommandHistory inputRecipientTargetScopes
+        run: dbus-run-session -- env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$PWD/build/bin/sessionmodeltest" groupInputSubmit groupCommandHistory savedInputRecipientSets inputRecipientTargetScopes
       - name: Qualify pane-scoped notification profile settings
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:

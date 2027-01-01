@@ -55,12 +55,14 @@ class TabModel final : public QAbstractListModel
     Q_PROPERTY(QStringList inputBroadcastRecipientIds READ inputBroadcastRecipientIds NOTIFY inputBroadcastChanged)
     Q_PROPERTY(int inputBroadcastRecipientLimit READ inputBroadcastRecipientLimit CONSTANT)
     Q_PROPERTY(QStringList groupCommandHistory READ groupCommandHistory NOTIFY groupCommandHistoryChanged)
+    Q_PROPERTY(QVariantList savedInputRecipientSets READ savedInputRecipientSets NOTIFY savedInputRecipientSetsChanged)
     Q_PROPERTY(QVariantList activePeerShortcuts READ activePeerShortcuts NOTIFY workgroupChanged)
     Q_PROPERTY(QVariantList activeWorkgroupToolbarShortcuts READ activeWorkgroupToolbarShortcuts NOTIFY workgroupChanged)
 
 public:
     static constexpr int MaxInputBroadcastRecipients = 256;
     static constexpr int GroupCommandHistoryLimit = 20;
+    static constexpr int SavedInputRecipientSetLimit = 20;
 
     enum Roles {
         TabRole = Qt::UserRole + 1
@@ -214,6 +216,9 @@ public:
     [[nodiscard]] QStringList groupCommandHistory() const { return m_groupCommandHistory; }
     Q_INVOKABLE bool addGroupCommandToHistory(const QString &command);
     Q_INVOKABLE void clearGroupCommandHistory();
+    [[nodiscard]] QVariantList savedInputRecipientSets() const;
+    Q_INVOKABLE bool saveInputRecipientSet(const QString &name, const QStringList &recipientIds);
+    Q_INVOKABLE bool removeInputRecipientSet(const QString &name);
     Q_INVOKABLE bool startInputBroadcast(const QVariantList &recipients, bool acknowledgeRemoteRisk = false);
     Q_INVOKABLE bool pauseInputBroadcast();
     Q_INVOKABLE bool resumeInputBroadcast();
@@ -318,6 +323,7 @@ Q_SIGNALS:
     void currentSessionChanged();
     void inputBroadcastChanged();
     void groupCommandHistoryChanged();
+    void savedInputRecipientSetsChanged();
     void closeConfirmationRequested(quint64 requestId, Kwi::TabModel::CloseScope scope, const QString &title);
     void closeConfirmationCancelled(quint64 requestId);
     void closeRequestCancelled();
@@ -420,6 +426,11 @@ private:
     bool m_inputBroadcastPaused{false};
     QString m_inputBroadcastStatus;
     QStringList m_groupCommandHistory;
+    struct SavedInputRecipientSet {
+        QString name;
+        QStringList recipientIds;
+    };
+    QList<SavedInputRecipientSet> m_savedInputRecipientSets;
     struct ActiveWorkgroup {
         struct PeerShortcut {
             QPointer<TerminalSession> session{};

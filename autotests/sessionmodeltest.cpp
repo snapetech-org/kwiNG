@@ -140,6 +140,7 @@ private Q_SLOTS:
     void groupInputPreflight();
     void groupInputSubmit();
     void groupCommandHistory();
+    void savedInputRecipientSets();
     void inputRecipientTargetScopes();
     void liveInputBroadcast();
     void recordingPrivacyAndReplay();
@@ -3765,6 +3766,40 @@ void TabModelTest::groupCommandHistory()
     QVERIFY(model.groupCommandHistory().first().contains(QStringLiteral("GROUP_HISTORY_10")));
     model.clearGroupCommandHistory();
     QVERIFY(model.groupCommandHistory().isEmpty());
+}
+
+void TabModelTest::savedInputRecipientSets()
+{
+    TerminalSettings settings;
+    settings.setDefaultPreset(m_shellPreset);
+    TerminalPresets presets{&settings};
+    TabModel model{&settings, &presets};
+    QVERIFY(model.launchTab({.directory = QDir::tempPath()}));
+    QTRY_VERIFY(model.currentSession() && model.currentSession()->state() == Session::State::Running);
+    QTRY_VERIFY(model.inputRecipients().first().toMap().value(QStringLiteral("oneShotEligible")).toBool());
+    const QString id = model.currentPaneId();
+    const QStringList ids{id};
+
+    QVERIFY(!model.saveInputRecipientSet(QString{}, ids));
+    QVERIFY(!model.saveInputRecipientSet(QStringLiteral("bad\nname"), ids));
+    QVERIFY(!model.saveInputRecipientSet(QStringLiteral("duplicate"), {id, id}));
+    QVERIFY(!model.saveInputRecipientSet(QStringLiteral("stale"), {QUuid::createUuid().toString(QUuid::WithoutBraces)}));
+    QCOMPARE(model.savedInputRecipientSets(), QVariantList{});
+
+    for (int index = 0; index < TabModel::SavedInputRecipientSetLimit; ++index)
+        QVERIFY(model.saveInputRecipientSet(QStringLiteral("Target %1").arg(index), ids));
+    QCOMPARE(model.savedInputRecipientSets().size(), TabModel::SavedInputRecipientSetLimit);
+    QVERIFY(!model.saveInputRecipientSet(QStringLiteral("Overflow"), ids));
+    QVERIFY(model.saveInputRecipientSet(QStringLiteral("TARGET 0"), ids));
+    QCOMPARE(model.savedInputRecipientSets().size(), TabModel::SavedInputRecipientSetLimit);
+    QCOMPARE(model.savedInputRecipientSets().first().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("TARGET 0"));
+    QCOMPARE(model.savedInputRecipientSets().first().toMap().value(QStringLiteral("recipientIds")).toStringList(), ids);
+
+    TabModel otherWindow{&settings, &presets};
+    QVERIFY(otherWindow.savedInputRecipientSets().isEmpty());
+    QVERIFY(model.removeInputRecipientSet(QStringLiteral("target 0")));
+    QCOMPARE(model.savedInputRecipientSets().size(), TabModel::SavedInputRecipientSetLimit - 1);
+    QVERIFY(!model.removeInputRecipientSet(QStringLiteral("missing")));
 }
 
 void TabModelTest::inputRecipientTargetScopes()

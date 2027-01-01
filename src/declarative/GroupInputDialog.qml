@@ -24,6 +24,9 @@ Controls.Dialog {
         && !/[\n\r\t]/.test(inputField.text)
     readonly property var selectedRecords: records.filter(record => selectedIds.includes(record.id))
     readonly property bool hasRemoteBroadcastRecipients: selectedRecords.some(record => record.remote)
+    readonly property bool validSavedRecipientSelection: selectedIds.length > 0
+        && selectedIds.length <= sessionModel.inputBroadcastRecipientLimit
+        && selectedRecords.length === selectedIds.length && selectedRecords.every(record => record.broadcastEligible)
     readonly property bool validOneShotSelection: selectedIds.length > 0 && selectedIds.length <= oneShotRecipientLimit
         && selectedRecords.length === selectedIds.length && selectedRecords.every(record => record.oneShotEligible)
         && (!hasRemoteBroadcastRecipients || remoteBroadcastAcknowledged)
@@ -112,6 +115,36 @@ Controls.Dialog {
         if (sessionModel.groupCommandHistory.includes(command)) inputField.text = command;
     }
 
+    function loadRecipientSet(name: string): bool {
+        refreshRecipients();
+        const saved = sessionModel.savedInputRecipientSets.find(set => set.name === name);
+        if (!saved) return false;
+        const unavailable = saved.recipientIds.filter(id =>
+            !records.some(record => record.id === id && record.broadcastEligible));
+        if (unavailable.length > 0) {
+            selectedIds = [];
+            remoteBroadcastAcknowledged = false;
+            message = KI18n.i18nc("@info", "This saved set has %1 unavailable or ineligible pane(s). Choose current recipients and replace the set, or forget it.")
+                .arg(unavailable.length);
+            return false;
+        }
+        selectedIds = saved.recipientIds.slice();
+        remoteBroadcastAcknowledged = false;
+        message = "";
+        tabGroupSelector.currentIndex = -1;
+        return true;
+    }
+
+    function forgetSelectedRecipientSet(): void {
+        if (recipientSetSelector.currentIndex < 0) return;
+        const saved = sessionModel.savedInputRecipientSets[recipientSetSelector.currentIndex];
+        if (!saved) return;
+        if (sessionModel.removeInputRecipientSet(saved.name)) {
+            recipientSetSelector.currentIndex = -1;
+            message = KI18n.i18nc("@info", "Forgot the saved recipient set.");
+        }
+    }
+
     onAboutToShow: {
         if (sessionModel.inputBroadcastActive)
             sessionModel.pauseInputBroadcast();
@@ -121,6 +154,7 @@ Controls.Dialog {
     }
     onClosed: {
         submitReview.close();
+        saveRecipientSetReview.close();
         inputField.clear();
         records = [];
         selectedIds = [];
@@ -182,6 +216,33 @@ Controls.Dialog {
                 displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Select a tab group…") : currentText
                 Accessible.name: KI18n.i18nc("@info:accessibility", "Select all eligible members of a tab group and include the focused pane")
                 onActivated: index => dialog.selectTabGroup(model[index])
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.ComboBox {
+                id: recipientSetSelector
+                objectName: "groupInputRecipientSetSelector"
+                Layout.fillWidth: true
+                visible: count > 0
+                textRole: "name"
+                model: dialog.sessionModel.savedInputRecipientSets
+                currentIndex: -1
+                displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Saved recipient sets…") : currentText
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Load a saved recipient set for review")
+                onActivated: index => dialog.loadRecipientSet(model[index].name)
+            }
+            Controls.Button {
+                objectName: "saveInputRecipientSet"
+                text: KI18n.i18nc("@action:button", "Save Set…")
+                enabled: dialog.validSavedRecipientSelection
+                onClicked: saveRecipientSetReview.open()
+            }
+            Controls.Button {
+                objectName: "forgetInputRecipientSet"
+                text: KI18n.i18nc("@action:button", "Forget Set")
+                enabled: recipientSetSelector.currentIndex >= 0
+                onClicked: dialog.forgetSelectedRecipientSet()
             }
         }
 
@@ -410,6 +471,71 @@ Controls.Dialog {
                         inputField.clear();
                     submitReview.close();
                     dialog.refresh();
+                }
+            }
+        }
+    }
+
+    Controls.Dialog {
+        id: saveRecipientSetReview
+        objectName: "saveInputRecipientSetReview"
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(parent.width - Kirigami.Units.largeSpacing * 2, Kirigami.Units.gridUnit * 36)
+        title: KI18n.i18nc("@title:window", "Save Recipient Set")
+        onOpened: recipientSetName.clear()
+
+        contentItem: ColumnLayout {
+            spacing: Kirigami.Units.smallSpacing
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: KI18n.i18nc("@info", "Save up to 20 pane-identity sets for reuse in this window. This does not send input. Reuse refreshes endpoint and eligibility details and requires a new SSH acknowledgement.")
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18nc("@label:textbox", "Recipient set name")
+            }
+            Controls.TextField {
+                id: recipientSetName
+                objectName: "inputRecipientSetName"
+                Layout.fillWidth: true
+                maximumLength: 40
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Name for this saved recipient set")
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                text: KI18n.i18ncp("@label", "%1 selected pane", "%1 selected panes", dialog.selectedIds.length)
+            }
+            Controls.Label {
+                objectName: "inputRecipientSetPreview"
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                text: dialog.selectedRecords.map(record => TextFormatting.escapeBidiControls(record.label) + " — "
+                    + TextFormatting.escapeBidiControls(record.remote ? record.broadcastContext : record.context)
+                    + " [" + record.id.slice(0, 8) + "]").join("\n")
+            }
+        }
+
+        footer: RowLayout {
+            Controls.Button {
+                text: KI18n.i18nc("@action:button", "Cancel")
+                onClicked: saveRecipientSetReview.close()
+            }
+            Controls.Button {
+                objectName: "saveInputRecipientSetConfirm"
+                text: KI18n.i18nc("@action:button", "Save or Replace Set")
+                enabled: recipientSetName.text.trim().length > 0 && dialog.validSavedRecipientSelection
+                onClicked: {
+                    const ids = dialog.selectedRecords.map(record => record.id);
+                    if (dialog.sessionModel.saveInputRecipientSet(recipientSetName.text, ids)) {
+                        recipientSetSelector.currentIndex = -1;
+                        dialog.message = KI18n.i18nc("@info", "Saved the recipient set. Review it again before sending input.");
+                        saveRecipientSetReview.close();
+                    } else {
+                        dialog.message = KI18n.i18nc("@info", "The recipient set could not be saved. Refresh the list and check the name and selected panes.");
+                    }
                 }
             }
         }

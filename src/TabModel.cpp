@@ -2147,6 +2147,70 @@ void TabModel::clearGroupCommandHistory()
     Q_EMIT groupCommandHistoryChanged();
 }
 
+QVariantList TabModel::savedInputRecipientSets() const
+{
+    QVariantList result;
+    result.reserve(m_savedInputRecipientSets.size());
+    for (const auto &saved : m_savedInputRecipientSets)
+        result.append(QVariantMap{{QStringLiteral("name"), saved.name},
+                                  {QStringLiteral("recipientIds"), saved.recipientIds}});
+    return result;
+}
+
+bool TabModel::saveInputRecipientSet(const QString &name, const QStringList &recipientIds)
+{
+    const QString cleanName = name.simplified();
+    if (name.contains(QLatin1Char('\n')) || name.contains(QLatin1Char('\r')) || name.contains(QLatin1Char('\t'))
+        || cleanName.isEmpty() || cleanName.size() > 40 || !WorkflowStore::validText(cleanName)
+        || cleanName.contains(QLatin1Char('\n')) || cleanName.contains(QLatin1Char('\r'))
+        || cleanName.contains(QLatin1Char('\t')) || recipientIds.isEmpty() || recipientIds.size() > MaxInputBroadcastRecipients) {
+        return false;
+    }
+
+    const auto sessions = sessionSnapshot();
+    QSet<QUuid> seen;
+    QStringList canonicalIds;
+    canonicalIds.reserve(recipientIds.size());
+    for (const auto &value : recipientIds) {
+        const QUuid id(value);
+        const auto it = std::ranges::find_if(sessions, [&id](const auto &session) { return session && session->id() == id; });
+        if (id.isNull() || seen.contains(id) || it == sessions.cend() || !*it || (*it)->privatePane()
+            || !oneShotInputBlocker(**it).isEmpty()) {
+            return false;
+        }
+        seen.insert(id);
+        canonicalIds.append(id.toString(QUuid::WithoutBraces));
+    }
+
+    const auto foldedName = cleanName.toCaseFolded();
+    const auto existing = std::ranges::find_if(m_savedInputRecipientSets, [&foldedName](const auto &saved) {
+        return saved.name.toCaseFolded() == foldedName;
+    });
+    if (existing == m_savedInputRecipientSets.end() && m_savedInputRecipientSets.size() >= SavedInputRecipientSetLimit)
+        return false;
+    if (existing != m_savedInputRecipientSets.end() && existing == m_savedInputRecipientSets.begin()
+        && existing->name == cleanName && existing->recipientIds == canonicalIds) {
+        return true;
+    }
+
+    if (existing != m_savedInputRecipientSets.end()) m_savedInputRecipientSets.erase(existing);
+    m_savedInputRecipientSets.prepend(SavedInputRecipientSet{cleanName, canonicalIds});
+    Q_EMIT savedInputRecipientSetsChanged();
+    return true;
+}
+
+bool TabModel::removeInputRecipientSet(const QString &name)
+{
+    const auto foldedName = name.simplified().toCaseFolded();
+    const auto existing = std::ranges::find_if(m_savedInputRecipientSets, [&foldedName](const auto &saved) {
+        return saved.name.toCaseFolded() == foldedName;
+    });
+    if (existing == m_savedInputRecipientSets.end()) return false;
+    m_savedInputRecipientSets.erase(existing);
+    Q_EMIT savedInputRecipientSetsChanged();
+    return true;
+}
+
 QString TabModel::currentPaneId() const
 {
     const auto *session = currentSession();
