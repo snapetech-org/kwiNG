@@ -198,6 +198,7 @@ public:
     // Return false when the destination is unsupported. The handler owns contents.
     using ClipboardWriteHandler = std::function<bool(std::unique_ptr<QMimeData>, QClipboard::Mode)>;
     void setClipboardWriteHandler(ClipboardWriteHandler handler);
+    void setClipboardWritesEnabled(bool enabled);
 
     void scroll(qint64 rows);
     void scrollTo(quint64 offset);

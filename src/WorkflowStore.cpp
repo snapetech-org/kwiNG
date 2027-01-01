@@ -2118,6 +2118,7 @@ bool validWatchAction(const QString &action,const QString &valueTemplate,const Q
             QStringLiteral("command-failure-watch"),
             QStringLiteral("command-completion-watch"),QStringLiteral("monitor-activity"),QStringLiteral("monitor-silence"),
             QStringLiteral("read-only"),QStringLiteral("prevent-idle-sleep"),QStringLiteral("allow-bracketed-paste"),
+            QStringLiteral("allow-terminal-clipboard-writes"),
             QStringLiteral("allow-alternate-scroll"),QStringLiteral("allow-application-title"),
             QStringLiteral("allow-mouse-reporting"),QStringLiteral("allow-mouse-wheel-reporting"),
             QStringLiteral("restrict-mouse-reporting-to-alternate-screen"),

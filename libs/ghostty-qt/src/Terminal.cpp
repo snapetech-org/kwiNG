@@ -1333,6 +1333,7 @@ public:
     Progress progress;
     std::optional<Notification> notification;
     ClipboardWriteHandler clipboardWriteHandler;
+    bool clipboardWritesEnabled{true};
     QTimer holdTimer;
     QTimer animationTimer;
     QTimer compressionTimer;
@@ -1500,7 +1501,7 @@ Terminal::Terminal(int columns, int rows, qint64 scrollbackLines, QObject *paren
         attributes->primary.features[1] = GHOSTTY_DA_FEATURE_ANSI_COLOR;
         attributes->primary.num_features = 2;
 
-        if (d->clipboardWriteHandler) {
+        if (d->clipboardWriteHandler && d->clipboardWritesEnabled) {
             attributes->primary.features[attributes->primary.num_features++] = GHOSTTY_DA_FEATURE_CLIPBOARD;
         }
 
@@ -1539,7 +1540,7 @@ Terminal::Terminal(int columns, int rows, qint64 scrollbackLines, QObject *paren
         GhosttyClipboardWriteReply reply{GHOSTTY_INIT_SIZED(GhosttyClipboardWriteReply)};
         reply.result = GHOSTTY_CLIPBOARD_WRITE_RESULT_DENIED;
 
-        if (d->clipboardWriteHandler) {
+        if (d->clipboardWriteHandler && d->clipboardWritesEnabled) {
             const auto mode = request->location == GHOSTTY_CLIPBOARD_LOCATION_STANDARD ? QClipboard::Clipboard : QClipboard::Selection;
             std::unique_ptr<QMimeData> contents;
 
@@ -1595,6 +1596,12 @@ void Terminal::setClipboardWriteHandler(ClipboardWriteHandler handler)
 {
     d->assertThread();
     d->clipboardWriteHandler = std::move(handler);
+}
+
+void Terminal::setClipboardWritesEnabled(bool enabled)
+{
+    d->assertThread();
+    d->clipboardWritesEnabled = enabled;
 }
 
 bool Terminal::isValid() const

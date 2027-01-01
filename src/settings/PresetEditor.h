@@ -56,6 +56,8 @@ class PresetEditor final : public QObject
     Q_PROPERTY(int confirmMultilinePaste READ confirmMultilinePaste WRITE setConfirmMultilinePaste NOTIFY changed)
     Q_PROPERTY(int copyOnSelect READ copyOnSelect WRITE setCopyOnSelect NOTIFY changed)
     Q_PROPERTY(int requireCtrlForLinks READ requireCtrlForLinks WRITE setRequireCtrlForLinks NOTIFY changed)
+    Q_PROPERTY(int allowBracketedPaste READ allowBracketedPaste WRITE setAllowBracketedPaste NOTIFY changed)
+    Q_PROPERTY(int allowTerminalClipboardWrites READ allowTerminalClipboardWrites WRITE setAllowTerminalClipboardWrites NOTIFY changed)
     Q_PROPERTY(QVariantList environmentEntries READ environmentEntries NOTIFY changed)
     Q_PROPERTY(bool canRemove READ canRemove NOTIFY changed)
     Q_PROPERTY(bool dirty READ isDirty NOTIFY changed)
@@ -99,6 +101,8 @@ public:
     [[nodiscard]] int confirmMultilinePaste() const;
     [[nodiscard]] int copyOnSelect() const;
     [[nodiscard]] int requireCtrlForLinks() const;
+    [[nodiscard]] int allowBracketedPaste() const;
+    [[nodiscard]] int allowTerminalClipboardWrites() const;
     [[nodiscard]] QVariantList environmentEntries() const;
     [[nodiscard]] bool canRemove() const;
     [[nodiscard]] bool isDirty() const;
@@ -135,6 +139,8 @@ public:
     void setConfirmMultilinePaste(int value);
     void setCopyOnSelect(int value);
     void setRequireCtrlForLinks(int value);
+    void setAllowBracketedPaste(int value);
+    void setAllowTerminalClipboardWrites(int value);
     void setCursorStyle(const QString &newCursorStyle);
     void setCursorBlinking(int newCursorBlinking);
     void setScrollbackLines(int newScrollbackLines);
@@ -234,6 +240,10 @@ private:
     int m_savedCopyOnSelect{-1};
     int m_requireCtrlForLinks{-1};
     int m_savedRequireCtrlForLinks{-1};
+    int m_allowBracketedPaste{-1};
+    int m_savedAllowBracketedPaste{-1};
+    int m_allowTerminalClipboardWrites{-1};
+    int m_savedAllowTerminalClipboardWrites{-1};
     QStringList m_environment{};
     QStringList m_savedEnvironment{};
 

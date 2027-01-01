@@ -2301,6 +2301,7 @@ void TabModelTest::outputWatchCommandTimelineSettings()
         QStringLiteral("confirm-multiline-paste"),
         QStringLiteral("copy-on-select"), QStringLiteral("require-ctrl-for-links"),
         QStringLiteral("prevent-idle-sleep"), QStringLiteral("allow-bracketed-paste"),
+        QStringLiteral("allow-terminal-clipboard-writes"),
         QStringLiteral("allow-alternate-scroll"), QStringLiteral("allow-application-title"),
         QStringLiteral("allow-mouse-reporting"), QStringLiteral("allow-mouse-wheel-reporting"),
         QStringLiteral("restrict-mouse-reporting-to-alternate-screen"),
@@ -2310,6 +2311,15 @@ void TabModelTest::outputWatchCommandTimelineSettings()
         QVERIFY(session->applyOutputWatchProfileSetting(setting, true));
         QCOMPARE(session->outputWatchProfileSettings().value(setting).toBool(), true);
     }
+    auto *clipboard = QGuiApplication::clipboard();
+    const QString originalClipboardText = clipboard->text();
+    const QScopeGuard restoreClipboard{[clipboard, originalClipboardText] { clipboard->setText(originalClipboardText); }};
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-terminal-clipboard-writes"), false));
+    session->feed("\x1b]52;c;ZGVuaWVk\x07");
+    QCOMPARE(clipboard->text(), originalClipboardText);
+    QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("allow-terminal-clipboard-writes"), true));
+    session->feed("\x1b]52;c;YWxsb3dlZA==\x07");
+    QCOMPARE(clipboard->text(), QStringLiteral("allowed"));
     QVERIFY(session->applyOutputWatchProfileSetting(QStringLiteral("copy-on-select"), false));
     QVERIFY(session->outputWatchProfileSettings().contains(QStringLiteral("copy-on-select")));
     QCOMPARE(session->outputWatchProfileSettings().value(QStringLiteral("copy-on-select")).toBool(), false);
@@ -6158,12 +6168,15 @@ void TabModelTest::presetTerminalInteractionPoliciesApplyToLiveSessions()
     TerminalPresets presets{&settings};
     const QString name = QStringLiteral("Interaction policy ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
     const LaunchSettings recipe{.command = {QStringLiteral("/bin/sh")}};
-    const TerminalPresetInteraction interaction{1, 0, 1, 0, 1, 0, 1, 0, 1};
+    const TerminalPresetInteraction interaction{1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 0};
     QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2,
                                -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, interaction));
     QVERIFY(presets.setDefaultPreset(name));
 
     TerminalSession session{&settings, &presets};
+    auto *clipboard = QGuiApplication::clipboard();
+    const QString originalClipboardText = clipboard->text();
+    const QScopeGuard restoreClipboard{[clipboard, originalClipboardText] { clipboard->setText(originalClipboardText); }};
     const auto effective = session.presetProfileSettings();
     QCOMPARE(effective.value(QStringLiteral("show-scrollbar")).toBool(), true);
     QCOMPARE(effective.value(QStringLiteral("auto-hide-scrollbar")).toBool(), false);
@@ -6174,8 +6187,14 @@ void TabModelTest::presetTerminalInteractionPoliciesApplyToLiveSessions()
     QCOMPARE(effective.value(QStringLiteral("confirm-multiline-paste")).toBool(), true);
     QCOMPARE(effective.value(QStringLiteral("copy-on-select")).toBool(), false);
     QCOMPARE(effective.value(QStringLiteral("require-ctrl-for-links")).toBool(), true);
+    QCOMPARE(effective.value(QStringLiteral("allow-bracketed-paste")).toBool(), false);
+    QCOMPARE(effective.value(QStringLiteral("allow-terminal-clipboard-writes")).toBool(), false);
+    session.feed("\x1b[?2004h");
+    QVERIFY(!session.bracketedPasteEnabled());
+    session.feed("\x1b]52;c;ZGVuaWVk\x07");
+    QCOMPARE(clipboard->text(), originalClipboardText);
 
-    const TerminalPresetInteraction updated{0, 1, 0, 1, 0, 1, 0, 1, -1};
+    const TerminalPresetInteraction updated{0, 1, 0, 1, 0, 1, 0, 1, -1, 1, 1};
     QVERIFY(presets.savePreset(name, recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2,
                                -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, updated));
     const auto changed = session.presetProfileSettings();
@@ -6187,6 +6206,11 @@ void TabModelTest::presetTerminalInteractionPoliciesApplyToLiveSessions()
     QCOMPARE(changed.value(QStringLiteral("sixel-scrolls-right")).toBool(), true);
     QCOMPARE(changed.value(QStringLiteral("confirm-multiline-paste")).toBool(), false);
     QCOMPARE(changed.value(QStringLiteral("copy-on-select")).toBool(), true);
+    QCOMPARE(changed.value(QStringLiteral("allow-bracketed-paste")).toBool(), true);
+    QCOMPARE(changed.value(QStringLiteral("allow-terminal-clipboard-writes")).toBool(), true);
+    QVERIFY(session.bracketedPasteEnabled());
+    session.feed("\x1b]52;c;YWxsb3dlZA==\x07");
+    QCOMPARE(clipboard->text(), QStringLiteral("allowed"));
     QVERIFY(!changed.contains(QStringLiteral("require-ctrl-for-links")));
 }
 

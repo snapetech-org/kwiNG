@@ -165,6 +165,8 @@ int PresetEditor::sixelScrollsRight() const { return m_sixelScrollsRight; }
 int PresetEditor::confirmMultilinePaste() const { return m_confirmMultilinePaste; }
 int PresetEditor::copyOnSelect() const { return m_copyOnSelect; }
 int PresetEditor::requireCtrlForLinks() const { return m_requireCtrlForLinks; }
+int PresetEditor::allowBracketedPaste() const { return m_allowBracketedPaste; }
+int PresetEditor::allowTerminalClipboardWrites() const { return m_allowTerminalClipboardWrites; }
 
 QVariantList PresetEditor::environmentEntries() const
 {
@@ -214,7 +216,9 @@ bool PresetEditor::isDirty() const
         || m_showScrollbar != m_savedShowScrollbar || m_autoHideScrollbar != m_savedAutoHideScrollbar
         || m_visualBell != m_savedVisualBell || m_boldFont != m_savedBoldFont || m_boldBrightColors != m_savedBoldBrightColors
         || m_sixelScrollsRight != m_savedSixelScrollsRight || m_confirmMultilinePaste != m_savedConfirmMultilinePaste
-        || m_copyOnSelect != m_savedCopyOnSelect || m_requireCtrlForLinks != m_savedRequireCtrlForLinks;
+        || m_copyOnSelect != m_savedCopyOnSelect || m_requireCtrlForLinks != m_savedRequireCtrlForLinks
+        || m_allowBracketedPaste != m_savedAllowBracketedPaste
+        || m_allowTerminalClipboardWrites != m_savedAllowTerminalClipboardWrites;
 }
 
 bool PresetEditor::setError(const QString &error)
@@ -475,6 +479,8 @@ void PresetEditor::setSixelScrollsRight(int value) { setInteractionPolicy(m_sixe
 void PresetEditor::setConfirmMultilinePaste(int value) { setInteractionPolicy(m_confirmMultilinePaste, value); }
 void PresetEditor::setCopyOnSelect(int value) { setInteractionPolicy(m_copyOnSelect, value); }
 void PresetEditor::setRequireCtrlForLinks(int value) { setInteractionPolicy(m_requireCtrlForLinks, value); }
+void PresetEditor::setAllowBracketedPaste(int value) { setInteractionPolicy(m_allowBracketedPaste, value); }
+void PresetEditor::setAllowTerminalClipboardWrites(int value) { setInteractionPolicy(m_allowTerminalClipboardWrites, value); }
 
 void PresetEditor::setDirectoryUrl(const QUrl &url)
 {
@@ -636,6 +642,10 @@ void PresetEditor::loadValues(const QString &presetName)
     m_savedCopyOnSelect = m_copyOnSelect;
     m_requireCtrlForLinks = preset->interaction.requireCtrlForLinks;
     m_savedRequireCtrlForLinks = m_requireCtrlForLinks;
+    m_allowBracketedPaste = preset->interaction.allowBracketedPaste;
+    m_savedAllowBracketedPaste = m_allowBracketedPaste;
+    m_allowTerminalClipboardWrites = preset->interaction.allowTerminalClipboardWrites;
+    m_savedAllowTerminalClipboardWrites = m_allowTerminalClipboardWrites;
     setError({});
 
     Q_EMIT changed();
@@ -738,7 +748,8 @@ bool PresetEditor::save()
                                                     m_disableAlternateScreenDragAutoscroll,
                                                     TerminalPresetInteraction{m_showScrollbar, m_autoHideScrollbar, m_visualBell, m_boldFont,
                                                         m_boldBrightColors, m_sixelScrollsRight, m_confirmMultilinePaste,
-                                                        m_copyOnSelect, m_requireCtrlForLinks})
+                                                        m_copyOnSelect, m_requireCtrlForLinks, m_allowBracketedPaste,
+                                                        m_allowTerminalClipboardWrites})
                           : m_presets->savePreset(m_name, launch, true, m_colorScheme, m_fontFamily, m_fontPointSize, m_backgroundOpacity,
                                                   m_lightColorScheme, m_darkColorScheme, m_cursorStyle, m_cursorBlinking, m_scrollbackLines,
                                                   m_applicationTitleChanges, m_titleReporting, m_mouseReporting, m_mouseWheelReporting,
@@ -747,7 +758,8 @@ bool PresetEditor::save()
                                                   m_disableAlternateScreenDragAutoscroll,
                                                   TerminalPresetInteraction{m_showScrollbar, m_autoHideScrollbar, m_visualBell, m_boldFont,
                                                       m_boldBrightColors, m_sixelScrollsRight, m_confirmMultilinePaste,
-                                                      m_copyOnSelect, m_requireCtrlForLinks})};
+                                                      m_copyOnSelect, m_requireCtrlForLinks, m_allowBracketedPaste,
+                                                      m_allowTerminalClipboardWrites})};
     const bool defaultSaved{result && makeDefault ? m_presets->setDefaultPreset(m_name) : true};
     m_saving = false;
 

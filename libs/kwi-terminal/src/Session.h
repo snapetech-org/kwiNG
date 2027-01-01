@@ -477,6 +477,7 @@ public:
     [[nodiscard]] bool isReadOnly() const;
     void setReadOnly(bool readOnly);
     [[nodiscard]] virtual bool bracketedPasteEnabled() const;
+    void setClipboardWritesEnabled(bool enabled);
     [[nodiscard]] virtual bool alternateScrollEnabled() const;
     [[nodiscard]] virtual bool alternateScrollHorizontalEnabled() const;
     [[nodiscard]] virtual bool selectionAutoscrollEnabled() const;

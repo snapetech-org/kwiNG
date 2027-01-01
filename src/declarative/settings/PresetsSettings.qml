@@ -822,6 +822,40 @@ SettingsPage {
             }
 
             Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Application-controlled bracketed paste:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetAllowBracketedPaste"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Follow application mode"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Allow bracketed paste"), value: 1 },
+                        { label: KI18n.i18nc("@item", "Disable bracketed paste"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.allowBracketedPaste))
+                    onActivated: index => root.editor.allowBracketedPaste = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
+                title: KI18n.i18nc("@label:listbox", "Terminal clipboard writes:")
+                contentItem: Controls.ComboBox {
+                    objectName: "presetAllowTerminalClipboardWrites"
+                    Layout.fillWidth: true
+                    textRole: "label"
+                    valueRole: "value"
+                    model: [
+                        { label: KI18n.i18nc("@item", "Application default"), value: -1 },
+                        { label: KI18n.i18nc("@item", "Allow terminal writes"), value: 1 },
+                        { label: KI18n.i18nc("@item", "Deny terminal writes"), value: 0 }
+                    ]
+                    currentIndex: Math.max(0, model.findIndex(entry => entry.value === root.editor.allowTerminalClipboardWrites))
+                    onActivated: index => root.editor.allowTerminalClipboardWrites = model[index].value
+                }
+            }
+
+            Forms.FormEntry {
                 title: KI18n.i18nc("@label:listbox", "Scrollback retention:")
                 contentItem: ColumnLayout {
                     Controls.ComboBox {
@@ -863,7 +897,7 @@ SettingsPage {
 
             Controls.Label {
                 Layout.fillWidth: true
-                text: KI18n.i18nc("@info", "Leave appearance, mouse reporting, interaction, application title and scrollback settings at their application defaults to inherit. Presets can separately allow or suppress mouse tracking, wheel events, clicks and drags, and alternate scrolling. They can auto-enable alternate scrolling in full-screen apps, allow horizontal arrow keys, disable edge autoscroll while selecting in the alternate screen, and set scrollbar, bell, bold text, Sixel, paste, copy and link behavior. Output Watch per-pane settings take precedence where available. Privilege-boundary panes always require multiline paste confirmation. Scrollback can be disabled, unlimited, or capped at 100,000 lines. Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
+                text: KI18n.i18nc("@info", "Leave appearance, mouse reporting, interaction, application title and scrollback settings at their application defaults to inherit. Presets can separately allow or suppress mouse tracking, wheel events, clicks and drags, and alternate scrolling. They can auto-enable alternate scrolling in full-screen apps, allow horizontal arrow keys, disable edge autoscroll while selecting in the alternate screen, and set scrollbar, bell, bold text, Sixel, paste framing, terminal clipboard writes, copy and link behavior. Output Watch per-pane settings take precedence where available. Privilege-boundary panes always require multiline paste confirmation. Scrollback can be disabled, unlimited, or capped at 100,000 lines. Font sizes are 6–48 pt, or 0 to follow the application. Missing fonts or color schemes use platform fallback.")
                 wrapMode: Text.WordWrap
             }
 
@@ -1386,7 +1420,11 @@ SettingsPage {
                            root.interactionPolicySummary(transferReview.review.copyOnSelect,
                                KI18n.i18nc("@info", "Copy on selection on"), KI18n.i18nc("@info", "Copy on selection off")),
                            root.interactionPolicySummary(transferReview.review.requireCtrlForLinks,
-                               KI18n.i18nc("@info", "Ctrl required for links"), KI18n.i18nc("@info", "Links open on click"))].join(" · ")
+                               KI18n.i18nc("@info", "Ctrl required for links"), KI18n.i18nc("@info", "Links open on click")),
+                           root.interactionPolicySummary(transferReview.review.allowBracketedPaste,
+                               KI18n.i18nc("@info", "Bracketed paste allowed"), KI18n.i18nc("@info", "Bracketed paste disabled")),
+                           root.interactionPolicySummary(transferReview.review.allowTerminalClipboardWrites,
+                               KI18n.i18nc("@info", "Terminal clipboard writes allowed"), KI18n.i18nc("@info", "Terminal clipboard writes denied"))].join(" · ")
                     textFormat: Text.PlainText
                     wrapMode: Text.WrapAnywhere
                 }

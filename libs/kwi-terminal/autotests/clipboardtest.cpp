@@ -84,6 +84,24 @@ private Q_SLOTS:
         }
     }
 
+    // Profile policy gates OSC 52 and Kitty clipboard writes, then restores them live.
+    void writesCanBeDisabledAndRestored()
+    {
+        Kwi::Session session;
+        auto *clipboard = QGuiApplication::clipboard();
+        const QString original = clipboard->text();
+        session.setClipboardWritesEnabled(false);
+        session.feed("\x1b]52;c;ZGVuaWVk\x07");
+        session.feed("\x1b]5522;type=write:id=denied\x1b\\"
+                     "\x1b]5522;type=wdata:mime=dGV4dC9wbGFpbg==;ZGVuaWVk\x1b\\"
+                     "\x1b]5522;type=wdata\x1b\\");
+        QCOMPARE(clipboard->text(), original);
+
+        session.setClipboardWritesEnabled(true);
+        session.feed("\x1b]52;c;YWxsb3dlZA==\x07");
+        QCOMPARE(clipboard->text(), QStringLiteral("allowed"));
+    }
+
     // OSC 52 and Kitty clipboard read requests return no clipboard contents.
     void readsRemainDisabled()
     {

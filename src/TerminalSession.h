@@ -285,6 +285,8 @@ Q_SIGNALS:
 
 private:
     [[nodiscard]] bool effectiveSixelScrollsRight() const;
+    [[nodiscard]] bool effectiveTerminalClipboardWritesEnabled() const;
+    void updateTerminalClipboardWritePolicy();
     [[nodiscard]] bool requiresOutputRowCheckpoints() const override;
     void refreshPreset();
     void updatePreset(TerminalPreset preset);

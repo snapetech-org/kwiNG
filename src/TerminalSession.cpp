@@ -1912,8 +1912,10 @@ void TerminalSession::clearOutputWatchEffects()
 {
     if (!m_outputWatchProfileOverrides.isEmpty()) {
         const bool restoreSixelSetting = m_outputWatchProfileOverrides.contains(QStringLiteral("sixel-scrolls-right"));
+        const bool restoreClipboardWritePolicy = m_outputWatchProfileOverrides.contains(QStringLiteral("allow-terminal-clipboard-writes"));
         m_outputWatchProfileOverrides.clear();
         if (restoreSixelSetting) Session::setSixelScrollsRight(effectiveSixelScrollsRight());
+        if (restoreClipboardWritePolicy) updateTerminalClipboardWritePolicy();
         Q_EMIT outputWatchSettingsChanged();
     }
     updateOutputWatchIdleInhibition();
@@ -2108,6 +2110,7 @@ bool TerminalSession::applyOutputWatchProfileSetting(const QString &setting, boo
         QStringLiteral("bold-font"), QStringLiteral("bold-bright-colors"),
         QStringLiteral("sixel-scrolls-right"), QStringLiteral("confirm-multiline-paste"), QStringLiteral("copy-on-select"),
         QStringLiteral("require-ctrl-for-links"), QStringLiteral("allow-bracketed-paste"),
+        QStringLiteral("allow-terminal-clipboard-writes"),
         QStringLiteral("allow-alternate-scroll"), QStringLiteral("allow-application-title"),
         QStringLiteral("allow-mouse-reporting"), QStringLiteral("allow-mouse-wheel-reporting"),
         QStringLiteral("restrict-mouse-reporting-to-alternate-screen"),
@@ -2117,6 +2120,7 @@ bool TerminalSession::applyOutputWatchProfileSetting(const QString &setting, boo
         if (existing == m_outputWatchProfileOverrides.cend() || existing.value() != enabled) {
             m_outputWatchProfileOverrides.insert(setting, enabled);
             if (setting == QLatin1String("sixel-scrolls-right")) Session::setSixelScrollsRight(enabled);
+            if (setting == QLatin1String("allow-terminal-clipboard-writes")) updateTerminalClipboardWritePolicy();
             if (setting == QLatin1String("allow-application-title") && !enabled) clearApplicationTitle();
             Q_EMIT outputWatchSettingsChanged();
         }
@@ -2239,6 +2243,8 @@ QVariantMap TerminalSession::presetProfileSettings() const
     add(QStringLiteral("confirm-multiline-paste"), m_preset.interaction.confirmMultilinePaste);
     add(QStringLiteral("copy-on-select"), m_preset.interaction.copyOnSelect);
     add(QStringLiteral("require-ctrl-for-links"), m_preset.interaction.requireCtrlForLinks);
+    add(QStringLiteral("allow-bracketed-paste"), m_preset.interaction.allowBracketedPaste);
+    add(QStringLiteral("allow-terminal-clipboard-writes"), m_preset.interaction.allowTerminalClipboardWrites);
     return result;
 }
 
@@ -2254,7 +2260,20 @@ bool TerminalSession::bracketedPasteEnabled() const
 {
     if (!Session::bracketedPasteEnabled()) return false;
     const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-bracketed-paste"));
-    return override == m_outputWatchProfileOverrides.cend() || override.value();
+    if (override != m_outputWatchProfileOverrides.cend()) return override.value();
+    return m_preset.interaction.allowBracketedPaste != 0;
+}
+
+bool TerminalSession::effectiveTerminalClipboardWritesEnabled() const
+{
+    const auto override = m_outputWatchProfileOverrides.constFind(QStringLiteral("allow-terminal-clipboard-writes"));
+    if (override != m_outputWatchProfileOverrides.cend()) return override.value();
+    return m_preset.interaction.allowTerminalClipboardWrites != 0;
+}
+
+void TerminalSession::updateTerminalClipboardWritePolicy()
+{
+    Session::setClipboardWritesEnabled(effectiveTerminalClipboardWritesEnabled());
 }
 
 bool TerminalSession::alternateScrollEnabled() const
@@ -2602,6 +2621,7 @@ void TerminalSession::updatePreset(TerminalPreset preset)
     m_preset = std::move(preset);
     setScrollbackLines(m_preset.scrollbackLines == -2 ? m_settings->scrollbackLines() : m_preset.scrollbackLines);
     Session::setSixelScrollsRight(effectiveSixelScrollsRight());
+    updateTerminalClipboardWritePolicy();
     if (titleChangesWereEnabled && !applicationTitleChangesEnabled()) clearApplicationTitle();
 
     if (changed) {

@@ -770,6 +770,11 @@ bool Session::bracketedPasteEnabled() const
     return m_terminal && m_terminal->isModeEnabled(GhosttyQt::Mode::BracketedPaste);
 }
 
+void Session::setClipboardWritesEnabled(bool enabled)
+{
+    if (m_terminal) m_terminal->setClipboardWritesEnabled(enabled);
+}
+
 bool Session::alternateScrollEnabled() const
 {
     return m_terminal && m_terminal->isModeEnabled(GhosttyQt::Mode::AlternateScroll);

@@ -31,6 +31,8 @@ struct TerminalPresetInteraction {
     int confirmMultilinePaste{-1};
     int copyOnSelect{-1};
     int requireCtrlForLinks{-1};
+    int allowBracketedPaste{-1};
+    int allowTerminalClipboardWrites{-1};
 
     friend bool operator==(const TerminalPresetInteraction &, const TerminalPresetInteraction &) = default;
 };

@@ -254,7 +254,7 @@ void TerminalPresetsTest::presetCursorAppearance()
 
     const QByteArray portable = reopened.portablePreset(QStringLiteral("Cursor profile"), true, true, true, true);
     const auto document = QJsonDocument::fromJson(portable).object();
-    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 11);
+    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 12);
     const auto review = reopened.reviewPortablePreset(portable);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QCOMPARE(review.value(QStringLiteral("cursorStyle")).toString(), QStringLiteral("underline"));
@@ -329,7 +329,7 @@ void TerminalPresetsTest::presetScrollbackRetention()
     QVERIFY(saved);
     QCOMPARE(saved->scrollbackLines, 42000);
     const KConfig config{saved->path, KConfig::SimpleConfig};
-    QCOMPARE(KConfigGroup(&config, QStringLiteral("General")).readEntry("Version", 0), 11);
+    QCOMPARE(KConfigGroup(&config, QStringLiteral("General")).readEntry("Version", 0), 12);
     QCOMPARE(KConfigGroup(&config, QStringLiteral("Appearance")).readEntry("ScrollbackLines", -2), 42000);
 
     const QString legacyPath = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
@@ -349,7 +349,7 @@ void TerminalPresetsTest::presetScrollbackRetention()
     QCOMPARE(reopened.preset(QStringLiteral("Long build"))->scrollbackLines, 42000);
     const QByteArray portable = reopened.portablePreset(QStringLiteral("Long build"), true, true, true, true);
     const auto document = QJsonDocument::fromJson(portable).object();
-    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 11);
+    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 12);
     const auto review = reopened.reviewPortablePreset(portable);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QCOMPARE(review.value(QStringLiteral("scrollbackLines")).toInt(), 42000);
@@ -415,7 +415,7 @@ void TerminalPresetsTest::presetApplicationTitlePolicy()
     QCOMPARE(saved->applicationTitleChanges, 0);
     QCOMPARE(saved->titleReporting, 1);
     const KConfig local{saved->path, KConfig::SimpleConfig};
-    QCOMPARE(KConfigGroup(&local, QStringLiteral("General")).readEntry("Version", 0), 11);
+    QCOMPARE(KConfigGroup(&local, QStringLiteral("General")).readEntry("Version", 0), 12);
     QCOMPARE(KConfigGroup(&local, QStringLiteral("Appearance")).readEntry("ApplicationTitleChanges", -1), 0);
     QCOMPARE(KConfigGroup(&local, QStringLiteral("Appearance")).readEntry("TitleReporting", -1), 1);
 
@@ -436,7 +436,7 @@ void TerminalPresetsTest::presetApplicationTitlePolicy()
     TerminalPresets reopened{&reopenedSettings};
     const QByteArray portable = reopened.portablePreset(QStringLiteral("Quiet title"), true, true, true, true);
     const auto document = QJsonDocument::fromJson(portable).object();
-    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 11);
+    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 12);
     const auto review = reopened.reviewPortablePreset(portable);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QCOMPARE(review.value(QStringLiteral("applicationTitleChanges")).toInt(), 0);
@@ -490,7 +490,7 @@ void TerminalPresetsTest::presetApplicationTitlePolicy()
     QCOMPARE(legacyV7Review.value(QStringLiteral("titleReporting")).toInt(), -1);
     const auto legacyV7Merge = ProfileSync::merge(legacyV7, {legacyV7});
     QVERIFY(legacyV7Merge.ok);
-    QCOMPARE(legacyV7Merge.document.value(QStringLiteral("version")).toInt(), 11);
+    QCOMPARE(legacyV7Merge.document.value(QStringLiteral("version")).toInt(), 12);
     QCOMPARE(legacyV7Merge.document.value(QStringLiteral("appearance")).toObject().value(QStringLiteral("titleReporting")).toInt(), -1);
 
     auto invalid = document;
@@ -562,7 +562,7 @@ void TerminalPresetsTest::presetMouseReportingPolicy()
     QCOMPARE(saved->restrictAlternateScrollToVertical, 0);
     QCOMPARE(saved->disableAlternateScreenDragAutoscroll, 1);
     const KConfig local{saved->path, KConfig::SimpleConfig};
-    QCOMPARE(KConfigGroup(&local, QStringLiteral("General")).readEntry("Version", 0), 11);
+    QCOMPARE(KConfigGroup(&local, QStringLiteral("General")).readEntry("Version", 0), 12);
     const auto appearance = KConfigGroup(&local, QStringLiteral("Appearance"));
     QCOMPARE(appearance.readEntry("MouseReporting", -1), 0);
     QCOMPARE(appearance.readEntry("MouseWheelReporting", -1), 1);
@@ -577,7 +577,7 @@ void TerminalPresetsTest::presetMouseReportingPolicy()
     TerminalPresets reopened{&reopenedSettings};
     const QByteArray portable = reopened.portablePreset(QStringLiteral("Mouse profile"), true, true, true, true);
     const auto document = QJsonDocument::fromJson(portable).object();
-    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 11);
+    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 12);
     const auto review = reopened.reviewPortablePreset(portable);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
     QCOMPARE(review.value(QStringLiteral("mouseReporting")).toInt(), 0);
@@ -634,7 +634,7 @@ void TerminalPresetsTest::presetMouseReportingPolicy()
     QCOMPARE(legacyReview.value(QStringLiteral("mouseAlternateScreenOnly")).toInt(), -1);
     const auto legacyMerge = ProfileSync::merge(legacyV8, {legacyV8});
     QVERIFY(legacyMerge.ok);
-    QCOMPARE(legacyMerge.document.value(QStringLiteral("version")).toInt(), 11);
+    QCOMPARE(legacyMerge.document.value(QStringLiteral("version")).toInt(), 12);
 
     auto wheelChange = document;
     auto wheelAppearance = wheelChange.value(QStringLiteral("appearance")).toObject();
@@ -720,7 +720,7 @@ void TerminalPresetsTest::presetTerminalInteractionPolicies()
     TerminalSettings settings;
     TerminalPresets presets{&settings};
     const LaunchSettings recipe{.command = {QStringLiteral("/bin/sh")}};
-    const TerminalPresetInteraction policies{1, 0, 1, 0, 1, 0, 1, 0, 1};
+    const TerminalPresetInteraction policies{1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1};
     QVERIFY(!presets.savePreset(QStringLiteral("Invalid interaction"), recipe, true, {}, {}, 0, -1, {}, {}, {}, -1, -2,
                                 -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
                                 TerminalPresetInteraction{2, -1, -1, -1, -1, -1, -1, -1, -1}));
@@ -738,8 +738,10 @@ void TerminalPresetsTest::presetTerminalInteractionPolicies()
     QCOMPARE(saved->interaction.confirmMultilinePaste, 1);
     QCOMPARE(saved->interaction.copyOnSelect, 0);
     QCOMPARE(saved->interaction.requireCtrlForLinks, 1);
+    QCOMPARE(saved->interaction.allowBracketedPaste, 0);
+    QCOMPARE(saved->interaction.allowTerminalClipboardWrites, 1);
     const KConfig local{saved->path, KConfig::SimpleConfig};
-    QCOMPARE(KConfigGroup(&local, QStringLiteral("General")).readEntry("Version", 0), 11);
+    QCOMPARE(KConfigGroup(&local, QStringLiteral("General")).readEntry("Version", 0), 12);
     const KConfigGroup appearance{&local, QStringLiteral("Appearance")};
     QCOMPARE(appearance.readEntry("ShowScrollbar", -1), 1);
     QCOMPARE(appearance.readEntry("AutoHideScrollbar", -1), 0);
@@ -750,6 +752,8 @@ void TerminalPresetsTest::presetTerminalInteractionPolicies()
     QCOMPARE(appearance.readEntry("ConfirmMultilinePaste", -1), 1);
     QCOMPARE(appearance.readEntry("CopyOnSelect", -1), 0);
     QCOMPARE(appearance.readEntry("RequireCtrlForLinks", -1), 1);
+    QCOMPARE(appearance.readEntry("AllowBracketedPaste", -1), 0);
+    QCOMPARE(appearance.readEntry("AllowTerminalClipboardWrites", -1), 1);
 
     TerminalSettings reopenedSettings;
     TerminalPresets reopened{&reopenedSettings};
@@ -764,11 +768,13 @@ void TerminalPresetsTest::presetTerminalInteractionPolicies()
     QCOMPARE(persisted->interaction.confirmMultilinePaste, 1);
     QCOMPARE(persisted->interaction.copyOnSelect, 0);
     QCOMPARE(persisted->interaction.requireCtrlForLinks, 1);
+    QCOMPARE(persisted->interaction.allowBracketedPaste, 0);
+    QCOMPARE(persisted->interaction.allowTerminalClipboardWrites, 1);
 
     const auto document = QJsonDocument::fromJson(reopened.portablePreset(name, true, true, true, true)).object();
-    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 11);
+    QCOMPARE(document.value(QStringLiteral("version")).toInt(), 12);
     const auto jsonAppearance = document.value(QStringLiteral("appearance")).toObject();
-    QCOMPARE(jsonAppearance.size(), 28);
+    QCOMPARE(jsonAppearance.size(), 30);
     QCOMPARE(jsonAppearance.value(QStringLiteral("showScrollbar")).toInt(), 1);
     QCOMPARE(jsonAppearance.value(QStringLiteral("autoHideScrollbar")).toInt(), 0);
     QCOMPARE(jsonAppearance.value(QStringLiteral("visualBell")).toInt(), 1);
@@ -778,8 +784,20 @@ void TerminalPresetsTest::presetTerminalInteractionPolicies()
     QCOMPARE(jsonAppearance.value(QStringLiteral("confirmMultilinePaste")).toInt(), 1);
     QCOMPARE(jsonAppearance.value(QStringLiteral("copyOnSelect")).toInt(), 0);
     QCOMPARE(jsonAppearance.value(QStringLiteral("requireCtrlForLinks")).toInt(), 1);
+    QCOMPARE(jsonAppearance.value(QStringLiteral("allowBracketedPaste")).toInt(), 0);
+    QCOMPARE(jsonAppearance.value(QStringLiteral("allowTerminalClipboardWrites")).toInt(), 1);
     const auto review = reopened.reviewPortablePreset(QJsonDocument(document).toJson(QJsonDocument::Compact));
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
+    auto legacyV11 = document;
+    legacyV11.insert(QStringLiteral("version"), 11);
+    auto legacyV11Appearance = legacyV11.value(QStringLiteral("appearance")).toObject();
+    legacyV11Appearance.remove(QStringLiteral("allowBracketedPaste"));
+    legacyV11Appearance.remove(QStringLiteral("allowTerminalClipboardWrites"));
+    legacyV11.insert(QStringLiteral("appearance"), legacyV11Appearance);
+    const auto legacyV11Review = reopened.reviewPortablePreset(QJsonDocument(legacyV11).toJson(QJsonDocument::Compact));
+    QVERIFY(legacyV11Review.value(QStringLiteral("valid")).toBool());
+    QCOMPARE(legacyV11Review.value(QStringLiteral("allowBracketedPaste")).toInt(), -1);
+    QCOMPARE(legacyV11Review.value(QStringLiteral("allowTerminalClipboardWrites")).toInt(), -1);
     QVERIFY(reopened.importPortablePreset(QJsonDocument(document).toJson(QJsonDocument::Compact),
                                           review.value(QStringLiteral("revision")).toString(),
                                           QStringLiteral("Imported interaction"), true, true, true, true));
@@ -794,6 +812,8 @@ void TerminalPresetsTest::presetTerminalInteractionPolicies()
     QCOMPARE(imported->interaction.confirmMultilinePaste, 1);
     QCOMPARE(imported->interaction.copyOnSelect, 0);
     QCOMPARE(imported->interaction.requireCtrlForLinks, 1);
+    QCOMPARE(imported->interaction.allowBracketedPaste, 0);
+    QCOMPARE(imported->interaction.allowTerminalClipboardWrites, 1);
     QVERIFY(reopened.importPortablePreset(QJsonDocument(document).toJson(QJsonDocument::Compact),
                                           review.value(QStringLiteral("revision")).toString(),
                                           QStringLiteral("Inherited interaction"), true, true, true, false));
@@ -821,7 +841,7 @@ void TerminalPresetsTest::presetTerminalInteractionPolicies()
     QCOMPARE(legacyReview.value(QStringLiteral("requireCtrlForLinks")).toInt(), -1);
     const auto legacyMerge = ProfileSync::merge(legacyV10, {legacyV10});
     QVERIFY(legacyMerge.ok);
-    QCOMPARE(legacyMerge.document.value(QStringLiteral("version")).toInt(), 11);
+    QCOMPARE(legacyMerge.document.value(QStringLiteral("version")).toInt(), 12);
 
     auto scrollbar = document;
     auto scrollbarAppearance = scrollbar.value(QStringLiteral("appearance")).toObject();
@@ -831,15 +851,26 @@ void TerminalPresetsTest::presetTerminalInteractionPolicies()
     auto copyAppearance = copy.value(QStringLiteral("appearance")).toObject();
     copyAppearance.insert(QStringLiteral("copyOnSelect"), 1);
     copy.insert(QStringLiteral("appearance"), copyAppearance);
-    const auto merged = ProfileSync::merge(document, {scrollbar, copy});
+    auto bracketed = document;
+    auto bracketedAppearance = bracketed.value(QStringLiteral("appearance")).toObject();
+    bracketedAppearance.insert(QStringLiteral("allowBracketedPaste"), 0);
+    bracketed.insert(QStringLiteral("appearance"), bracketedAppearance);
+    auto clipboardWrites = document;
+    auto clipboardAppearance = clipboardWrites.value(QStringLiteral("appearance")).toObject();
+    clipboardAppearance.insert(QStringLiteral("allowTerminalClipboardWrites"), 0);
+    clipboardWrites.insert(QStringLiteral("appearance"), clipboardAppearance);
+    const auto merged = ProfileSync::merge(document, {scrollbar, copy, bracketed, clipboardWrites});
     QVERIFY(merged.ok);
     const auto mergedAppearance = merged.document.value(QStringLiteral("appearance")).toObject();
     QCOMPARE(mergedAppearance.value(QStringLiteral("showScrollbar")).toInt(), 0);
     QCOMPARE(mergedAppearance.value(QStringLiteral("copyOnSelect")).toInt(), 1);
+    QCOMPARE(mergedAppearance.value(QStringLiteral("allowBracketedPaste")).toInt(), 0);
+    QCOMPARE(mergedAppearance.value(QStringLiteral("allowTerminalClipboardWrites")).toInt(), 0);
 
     for (const auto &key : {QStringLiteral("showScrollbar"), QStringLiteral("autoHideScrollbar"), QStringLiteral("visualBell"),
                             QStringLiteral("boldFont"), QStringLiteral("boldBrightColors"), QStringLiteral("sixelScrollsRight"),
-                            QStringLiteral("confirmMultilinePaste"), QStringLiteral("copyOnSelect"), QStringLiteral("requireCtrlForLinks")}) {
+                            QStringLiteral("confirmMultilinePaste"), QStringLiteral("copyOnSelect"), QStringLiteral("requireCtrlForLinks"),
+                            QStringLiteral("allowBracketedPaste"), QStringLiteral("allowTerminalClipboardWrites")}) {
         auto invalid = document;
         auto invalidAppearance = invalid.value(QStringLiteral("appearance")).toObject();
         invalidAppearance.insert(key, 2);
