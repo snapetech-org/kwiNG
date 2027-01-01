@@ -590,6 +590,7 @@ void TerminalSettingsTest::reviewedCrossTerminalThemeImport()
 <plist version="1.0"><dict>
 <key>Ansi 0 Color</key><dict><key>Color Space</key><string>sRGB</string><key>Red Component</key><real>0</real><key>Green Component</key><real>0</real><key>Blue Component</key><real>0</real></dict>
 <key>Ansi 1 Color (Dark)</key><dict><key>Red Component</key><real>1</real><key>Green Component</key><real>0</real><key>Blue Component</key><real>0</real></dict>
+<key>Foreground Color (Light)</key><dict><key>Red Component</key><real>0.9</real><key>Green Component</key><real>0.9</real><key>Blue Component</key><real>0.9</real></dict>
 <key>Foreground Color</key><dict><key>Red Component</key><real>0.9333333333</real><key>Green Component</key><real>0.9333333333</real><key>Blue Component</key><real>0.9333333333</real></dict>
 <key>Background Color</key><dict><key>Red Component</key><real>0.062745098</real><key>Green Component</key><real>0.094117647</real><key>Blue Component</key><real>0.125490196</real></dict>
 <key>Cursor Color</key><dict><key>Red Component</key><real>1</real><key>Green Component</key><real>0.8</real><key>Blue Component</key><real>0</real></dict>
@@ -607,7 +608,7 @@ void TerminalSettingsTest::reviewedCrossTerminalThemeImport()
                                QUrl::fromLocalFile(duplicateGhosttyPath)};
     const auto review = palettes.reviewSchemeImports(sources);
     QVERIFY(review.value(QStringLiteral("valid")).toBool());
-    QCOMPARE(review.value(QStringLiteral("entries")).toList().size(), 7);
+    QCOMPARE(review.value(QStringLiteral("entries")).toList().size(), 9);
     const auto items = review.value(QStringLiteral("entries")).toList();
     const auto ghostty = items.at(0).toMap();
     QCOMPARE(ghostty.value(QStringLiteral("name")).toString(), QStringLiteral("kwing-theme-import-ghostty"));
@@ -616,11 +617,14 @@ void TerminalSettingsTest::reviewedCrossTerminalThemeImport()
     QCOMPARE(ghostty.value(QStringLiteral("background")).value<QColor>(), QColor(QStringLiteral("#101820")));
     QCOMPARE(ghostty.value(QStringLiteral("explicitColors")).toInt(), 7);
     QCOMPARE(ghostty.value(QStringLiteral("ignoredPaletteEntries")).toInt(), 1);
-    QCOMPARE(items.at(6).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("kwing-theme-import-ghostty (2)"));
     QCOMPARE(items.at(3).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Windows Import"));
     QCOMPARE(items.at(4).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Windows Second"));
     QCOMPARE(items.at(5).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("iTerm-Preset"));
-    QCOMPARE(items.at(5).toMap().value(QStringLiteral("omittedVariants")).toInt(), 1);
+    QCOMPARE(items.at(6).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("iTerm-Preset (Light)"));
+    QCOMPARE(items.at(6).toMap().value(QStringLiteral("appearanceVariant")).toString(), QStringLiteral("light"));
+    QCOMPARE(items.at(7).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("iTerm-Preset (Dark)"));
+    QCOMPARE(items.at(7).toMap().value(QStringLiteral("appearanceVariant")).toString(), QStringLiteral("dark"));
+    QCOMPARE(items.at(8).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("kwing-theme-import-ghostty (2)"));
     QVERIFY(!palettes.importReviewedSchemes(QStringLiteral("wrong-review"), false));
     QVERIFY(palettes.importReviewedSchemes(review.value(QStringLiteral("revision")).toString(), false));
     QCOMPARE(settings.colorScheme(), initialScheme);
@@ -630,6 +634,8 @@ void TerminalSettingsTest::reviewedCrossTerminalThemeImport()
     QString konsoleId;
     QString windowsId;
     QString itermId;
+    QString itermLightId;
+    QString itermDarkId;
     for (const auto &entry : palettes.entries()) {
         const auto values = entry.toMap();
         const auto name = values.value(QStringLiteral("name")).toString();
@@ -638,12 +644,16 @@ void TerminalSettingsTest::reviewedCrossTerminalThemeImport()
         if (name == QLatin1String("Imported Konsole")) konsoleId = values.value(QStringLiteral("id")).toString();
         if (name == QLatin1String("Windows Import")) windowsId = values.value(QStringLiteral("id")).toString();
         if (name == QLatin1String("iTerm-Preset")) itermId = values.value(QStringLiteral("id")).toString();
+        if (name == QLatin1String("iTerm-Preset (Light)")) itermLightId = values.value(QStringLiteral("id")).toString();
+        if (name == QLatin1String("iTerm-Preset (Dark)")) itermDarkId = values.value(QStringLiteral("id")).toString();
     }
     QVERIFY(!ghosttyId.isEmpty());
     QVERIFY(!kittyId.isEmpty());
     QVERIFY(!konsoleId.isEmpty());
     QVERIFY(!windowsId.isEmpty());
     QVERIFY(!itermId.isEmpty());
+    QVERIFY(!itermLightId.isEmpty());
+    QVERIFY(!itermDarkId.isEmpty());
     QCOMPARE(palettes.schemeData(ghosttyId).value(QStringLiteral("ansi")).toList().at(1).value<QColor>(), QColor(QStringLiteral("#ff0000")));
     QCOMPARE(palettes.schemeData(ghosttyId).value(QStringLiteral("selectionForeground")).value<QColor>(), QColor(QStringLiteral("#eeeeee")));
     QCOMPARE(palettes.schemeData(kittyId).value(QStringLiteral("cursor")).value<QColor>(), QColor(QStringLiteral("#00ff00")));
@@ -652,6 +662,8 @@ void TerminalSettingsTest::reviewedCrossTerminalThemeImport()
     QCOMPARE(palettes.schemeData(windowsId).value(QStringLiteral("ansi")).toList().at(9).value<QColor>(), QColor(QStringLiteral("#ee1111")));
     QCOMPARE(palettes.schemeData(itermId).value(QStringLiteral("ansi")).toList().at(0).value<QColor>(), QColor(QStringLiteral("#000000")));
     QCOMPARE(palettes.schemeData(itermId).value(QStringLiteral("cursor")).value<QColor>(), QColor(QStringLiteral("#ffcc00")));
+    QCOMPARE(palettes.schemeData(itermLightId).value(QStringLiteral("foreground")).value<QColor>(), QColor(QStringLiteral("#e6e6e6")));
+    QCOMPARE(palettes.schemeData(itermDarkId).value(QStringLiteral("ansi")).toList().at(1).value<QColor>(), QColor(QStringLiteral("#ff0000")));
     QCOMPARE(items.at(2).toMap().value(QStringLiteral("explicitColors")).toInt(), 3);
     QCOMPARE(items.at(1).toMap().value(QStringLiteral("ignoredPaletteEntries")).toInt(), 1);
 
@@ -693,10 +705,26 @@ void TerminalSettingsTest::reviewedCrossTerminalThemeImport()
     QVERIFY(!symlinkReview.value(QStringLiteral("valid")).toBool());
 #endif
 
-    const auto applyReview = palettes.reviewSchemeImports({QUrl::fromLocalFile(kittyPath)});
+    const auto applyReview = palettes.reviewSchemeImports({QUrl::fromLocalFile(itermPath)});
     QVERIFY(applyReview.value(QStringLiteral("valid")).toBool());
     QVERIFY(palettes.importReviewedSchemes(applyReview.value(QStringLiteral("revision")).toString(), true));
-    QCOMPARE(settings.colorScheme().startsWith(QStringLiteral("user:")), true);
+    QString pairedFallback;
+    QString pairedLight;
+    QString pairedDark;
+    for (const auto &entry : palettes.entries()) {
+        const auto values = entry.toMap();
+        const auto name = values.value(QStringLiteral("name")).toString();
+        const auto id = values.value(QStringLiteral("id")).toString();
+        if (name == QLatin1String("iTerm-Preset (2)")) pairedFallback = id;
+        else if (name == QLatin1String("iTerm-Preset (Light) (2)")) pairedLight = id;
+        else if (name == QLatin1String("iTerm-Preset (Dark) (2)")) pairedDark = id;
+    }
+    QVERIFY(!pairedFallback.isEmpty());
+    QVERIFY(!pairedLight.isEmpty());
+    QVERIFY(!pairedDark.isEmpty());
+    QCOMPARE(settings.colorScheme(), pairedFallback);
+    QCOMPARE(settings.lightColorScheme(), pairedLight);
+    QCOMPARE(settings.darkColorScheme(), pairedDark);
 }
 
 int main(int argc, char **argv)

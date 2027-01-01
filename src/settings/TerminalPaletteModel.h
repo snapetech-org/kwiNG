@@ -73,6 +73,7 @@ private:
         QString name;
         QByteArray colorscheme;
         QVariantMap preview;
+        QString appearanceVariant{};
     };
 
     void ensureWatcher() const;

@@ -1049,6 +1049,12 @@ SettingsPage {
         property string revision: ""
         property var items: []
         property string message: ""
+        readonly property bool firstThemeHasAppearancePair: {
+            if (!items.length) return false;
+            const firstSource = items[0].sourceGroup;
+            return items.some(item => item.sourceGroup === firstSource && item.appearanceVariant === "light")
+                && items.some(item => item.sourceGroup === firstSource && item.appearanceVariant === "dark");
+        }
 
         function commit(): void {
             if (!revision || !items.length) return;
@@ -1102,7 +1108,7 @@ SettingsPage {
                 spacing: Kirigami.Units.largeSpacing
                 Controls.Label {
                     Layout.fillWidth: true
-                    text: KI18n.i18nc("@info", "Review colors read from each local file. Only allowlisted terminal colors and ANSI colors 0–15 are imported; commands, includes, fonts, images, and other settings are ignored. iTerm2 light/dark color variants and extended palette entries are reported when they cannot be represented. Source files are checked again before saving.")
+                    text: KI18n.i18nc("@info", "Review colors read from each local file. Only allowlisted terminal colors and ANSI colors 0–15 are imported; commands, includes, fonts, images, and other settings are ignored. iTerm2 light/dark variants appear as separate schemes and are paired automatically when you apply them together. Extended palette entries are reported when they cannot be represented. Source files are checked again before saving.")
                     wrapMode: Text.WordWrap
                 }
                 Repeater {
@@ -1160,10 +1166,14 @@ SettingsPage {
                 }
                 Controls.CheckBox {
                     id: applyFirstScheme
-                    text: KI18n.i18nc("@option:check", "Apply the first imported scheme now")
+                    text: themeImportReview.firstThemeHasAppearancePair
+                        ? KI18n.i18nc("@option:check", "Apply the first theme and pair its light/dark variants")
+                        : KI18n.i18nc("@option:check", "Apply the first imported scheme now")
                     enabled: !root.appSettings.colorSchemeLocked
                     Accessible.description: enabled
-                        ? KI18n.i18nc("@info:accessibility", "Leave unchecked to keep the current appearance and import schemes for later selection.")
+                        ? themeImportReview.firstThemeHasAppearancePair
+                            ? KI18n.i18nc("@info:accessibility", "Apply the first theme as the fallback and automatically switch between its imported light and dark variants.")
+                            : KI18n.i18nc("@info:accessibility", "Leave unchecked to keep the current appearance and import schemes for later selection.")
                         : root.lockedSettingDescription(true)
                 }
                 Kirigami.InlineMessage {

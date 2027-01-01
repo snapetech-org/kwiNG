@@ -207,9 +207,10 @@ recorded. Local batch import reviews Konsole `.colorscheme`, Ghostty/kitty
 `.conf`, Windows Terminal JSON schemes and iTerm2 XML plist presets together,
 previews parsed colors, ignores every non-color setting, and checks source
 revisions again before saving. It imports ANSI colors 0–15 and reports Ghostty
-or kitty extended palette entries and iTerm2 light/dark color variants that the
-current palette model cannot store. Applying the first imported scheme is
-optional. Remote theme catalog discovery and cross-platform appearance
+or kitty extended palette entries that the current palette model cannot store.
+iTerm2 light/dark variants become separate schemes; applying the first theme
+sets both appearance-specific schemes as a pair when both are present. Applying
+is optional. Remote theme catalog discovery and cross-platform appearance
 qualification remain open. Vendor format references: [Ghostty themes](https://ghostty.org/docs/features/theme),
 [kitty themes](https://sw.kovidgoyal.net/kitty/kittens/themes/),
 [Windows Terminal color schemes](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/color-schemes)
