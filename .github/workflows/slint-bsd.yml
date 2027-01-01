@@ -37,16 +37,6 @@ on:
       pr_repository:
         description: Pull request head repository copied from the target event
         type: string
-  pull_request:
-    paths:
-      - 'clients/slint/Cargo.toml'
-      - 'clients/slint/Cargo.lock'
-      - 'clients/slint/build.rs'
-      - 'clients/slint/src/**'
-      - 'clients/slint/ui/**'
-      - 'clients/slint/packaging/**'
-      - 'clients/slint/tests/test_desktop_bundle.py'
-      - '.github/workflows/slint-bsd.yml'
   pull_request_target:
     types: [opened, synchronize, reopened, edited, labeled]
     paths:
