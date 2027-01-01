@@ -3537,6 +3537,43 @@ void WindowManagerTest::fullWorkspaceHistorySearch()
     QCOMPARE(search.hits().size(),1);
     QVERIFY(search.selectIndex(bId,0));
     QCOMPARE(b->selectionText(),unicode);
+
+    // Typing a query starts a debounced live search without pressing Enter.
+    const QString liveQuery = QStringLiteral("live-search-auto-refresh-7f3a");
+    a->feed(liveQuery.toUtf8() + QByteArray("\r\n"));
+    b->feed(liveQuery.toUpper().toUtf8() + QByteArray("\r\n"));
+    auto *historyAction = firstWindow->findChild<QObject *>(QStringLiteral("paneHistoryAction"));
+    QVERIFY(historyAction && historyAction->property("enabled").toBool());
+    QVERIFY(QMetaObject::invokeMethod(historyAction, "trigger"));
+    auto *historyDialog = firstWindow->findChild<QObject *>(QStringLiteral("paneHistorySearch"));
+    QVERIFY(historyDialog);
+    QTRY_VERIFY(historyDialog->property("visible").toBool());
+    auto *queryField = historyDialog->findChild<QObject *>(QStringLiteral("paneHistoryQuery"));
+    auto *queryItem = qobject_cast<QQuickItem *>(queryField);
+    QVERIFY(queryItem);
+    QTRY_VERIFY(queryItem->hasActiveFocus());
+    auto *searchWindow = queryItem->window();
+    QVERIFY(searchWindow);
+    for (const auto character : liveQuery)
+        QTest::keyClick(searchWindow, character.toLatin1());
+    QTRY_COMPARE(queryField->property("text").toString(), liveQuery);
+    auto *liveSearch = historyDialog->findChild<QObject *>(QStringLiteral("workspaceHistorySearch"));
+    QVERIFY(liveSearch);
+    QTRY_VERIFY_WITH_TIMEOUT(liveSearch->property("started").toBool(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!liveSearch->property("busy").toBool(), 15000);
+    const auto insensitiveHits = liveSearch->property("hits").toList();
+    QCOMPARE(insensitiveHits.size(), 2);
+    auto *matchCase = historyDialog->findChild<QObject *>(QStringLiteral("historyMatchCase"));
+    QVERIFY(matchCase);
+    QVERIFY(QMetaObject::invokeMethod(matchCase, "toggle"));
+    QVERIFY(!liveSearch->property("started").toBool());
+    QTRY_VERIFY_WITH_TIMEOUT(liveSearch->property("started").toBool(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!liveSearch->property("busy").toBool(), 15000);
+    const auto sensitiveHits = liveSearch->property("hits").toList();
+    QCOMPARE(sensitiveHits.size(), 1);
+    QCOMPARE(sensitiveHits.constFirst().toMap().value(QStringLiteral("id")).toString(), aId);
+    QVERIFY(QMetaObject::invokeMethod(historyDialog, "close"));
+
     search.cancel();
     QVERIFY(!search.started());
     QVERIFY(search.hits().isEmpty());

@@ -682,3 +682,13 @@ The remaining difference is kitty's in-process Python context: kwiNG matchers
 receive visible text and return ranges and data, while kitty callbacks can
 access kitty-specific objects such as its window manager. kwiNG actions receive
 selected-match JSON in a separate configured executable.
+
+
+### Implementation slice: live full-history search
+
+Find Across Panes now cancels stale results immediately and starts a refreshed
+search 250 ms after the query or search filters change. Pressing Enter or
+choosing **Search** starts the current query immediately. The headless Qt
+regression types a unique query without pressing Enter and checks that the
+matching pane appears. Million-line responsiveness and native mixed-script and
+reflow qualification remain open.
