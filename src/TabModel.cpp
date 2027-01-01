@@ -1969,14 +1969,19 @@ QVariantList TabModel::sshHosts() const
     return WorkflowStore::entries(WorkflowStore::Kind::Hosts);
 }
 
+QVariantList TabModel::filterSshHosts(const QString &groupPath, const QString &tagQuery) const
+{
+    return WorkflowStore::filterSshHosts(groupPath, tagQuery);
+}
+
 QStringList TabModel::sshAliases() const
 {
     return WorkflowStore::sshAliases();
 }
 
-bool TabModel::saveSshHost(const QString &name, const QString &destination)
+bool TabModel::saveSshHost(const QString &name, const QString &destination, const QString &groupPath, const QStringList &tags)
 {
-    return WorkflowStore::save(WorkflowStore::Kind::Hosts, name, destination);
+    return WorkflowStore::saveSshHost(name, destination, groupPath, tags);
 }
 
 bool TabModel::removeSshHost(const QString &name)

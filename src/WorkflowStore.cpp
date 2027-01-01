@@ -530,11 +530,50 @@ bool validSnippetMetadata(const QJsonObject &metadata, const QJsonObject &record
     return true;
 }
 
+bool validHostGroupPath(const QString &path)
+{
+    if (path.isEmpty()) return true;
+    if (path.size() > 160 || path != path.trimmed()) return false;
+    const auto parts = path.split(QLatin1Char('/'), Qt::KeepEmptyParts);
+    if (parts.size() > 5) return false;
+    return std::ranges::all_of(parts, [](const QString &part) {
+        return validSnippetLabel(part, 48, false) && !part.contains(QLatin1Char('/'));
+    });
+}
+
+bool validHostMetadata(const QJsonObject &metadata, const QJsonObject &records)
+{
+    if (metadata.size() > MaxEntries) return false;
+    for (auto it = metadata.constBegin(); it != metadata.constEnd(); ++it) {
+        if (!records.contains(it.key()) || !validName(it.key()) || !it.value().isObject()) return false;
+        const auto fields = it.value().toObject();
+        const auto tags = fields.value(QStringLiteral("tags")).toArray();
+        if (fields.size() != 2 || !fields.value(QStringLiteral("groupPath")).isString()
+            || !fields.value(QStringLiteral("tags")).isArray()
+            || !validHostGroupPath(fields.value(QStringLiteral("groupPath")).toString()) || tags.size() > 12) return false;
+        QSet<QString> seen;
+        for (const auto &tag : tags) {
+            if (!tag.isString() || !validSnippetLabel(tag.toString(), 32, false)) return false;
+            const auto normalized = tag.toString().toCaseFolded();
+            if (seen.contains(normalized)) return false;
+            seen.insert(normalized);
+        }
+    }
+    return true;
+}
+
 QJsonObject snippetMetadataValue(const QJsonObject &metadata, const QString &name)
 {
     const auto value = metadata.value(name);
     return value.isObject() ? value.toObject()
         : QJsonObject{{QStringLiteral("group"), QString{}}, {QStringLiteral("tags"), QJsonArray{}}};
+}
+
+QJsonObject hostMetadataValue(const QJsonObject &metadata, const QString &name)
+{
+    const auto value = metadata.value(name);
+    return value.isObject() ? value.toObject()
+        : QJsonObject{{QStringLiteral("groupPath"), QString{}}, {QStringLiteral("tags"), QJsonArray{}}};
 }
 
 QJsonObject readSnippetMetadata()
@@ -547,6 +586,18 @@ QJsonObject readSnippetMetadata()
     if (!doc.isObject() || doc.object().value(QStringLiteral("version")).toInt() != 1
         || !doc.object().value(QStringLiteral("snippetMetadata")).isObject()) return {};
     return doc.object().value(QStringLiteral("snippetMetadata")).toObject();
+}
+
+QJsonObject readHostMetadata()
+{
+    const QString name = path(Kind::Hosts);
+    if (name.isEmpty() || QFileInfo(name).isSymLink() || !QFileInfo(name).isFile()) return {};
+    QFile file(name);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > MaxBytes) return {};
+    const auto doc = QJsonDocument::fromJson(file.read(MaxBytes + 1));
+    if (!doc.isObject() || doc.object().value(QStringLiteral("version")).toInt() != 1
+        || !doc.object().value(QStringLiteral("hostMetadata")).isObject()) return {};
+    return doc.object().value(QStringLiteral("hostMetadata")).toObject();
 }
 
 // Distinguish a missing file from a damaged file: never overwrite unreadable data.
@@ -580,6 +631,10 @@ std::optional<QJsonObject> load(Kind kind)
     if (kind == Kind::Snippets && doc.object().contains(QStringLiteral("snippetMetadata"))) {
         const auto metadata = doc.object().value(QStringLiteral("snippetMetadata"));
         if (!metadata.isObject() || !validSnippetMetadata(metadata.toObject(), records)) return std::nullopt;
+    }
+    if (kind == Kind::Hosts && doc.object().contains(QStringLiteral("hostMetadata"))) {
+        const auto metadata = doc.object().value(QStringLiteral("hostMetadata"));
+        if (!metadata.isObject() || !validHostMetadata(metadata.toObject(), records)) return std::nullopt;
     }
     return records;
 }
@@ -629,6 +684,7 @@ QString portablePath(const QUrl &url)
 struct ImportDocument {
     QJsonObject entries;
     QJsonObject snippetMetadata;
+    QJsonObject hostMetadata;
     QByteArray bytes;
 };
 
@@ -651,7 +707,13 @@ std::optional<ImportDocument> decodePortable(Kind kind,const QByteArray &bytes)
         if (kind != Kind::Snippets || !value.isObject() || !validSnippetMetadata(value.toObject(), records)) return std::nullopt;
         metadata = value.toObject();
     }
-    return ImportDocument{records, metadata, bytes};
+    QJsonObject hostMetadata;
+    if (doc.object().contains(QStringLiteral("hostMetadata"))) {
+        const auto value = doc.object().value(QStringLiteral("hostMetadata"));
+        if (kind != Kind::Hosts || !value.isObject() || !validHostMetadata(value.toObject(), records)) return std::nullopt;
+        hostMetadata = value.toObject();
+    }
+    return ImportDocument{records, metadata, hostMetadata, bytes};
 }
 
 std::optional<ImportDocument> portableDocument(Kind kind, const QUrl &url)
@@ -673,11 +735,12 @@ QString importRevision(const ImportDocument &document, Kind kind, const QJsonObj
     hash.addData(QByteArrayView("\0", 1));
     QJsonObject snapshot{{QStringLiteral("entries"), local}};
     if (kind == Kind::Snippets) snapshot.insert(QStringLiteral("snippetMetadata"), metadata);
+    if (kind == Kind::Hosts) snapshot.insert(QStringLiteral("hostMetadata"), metadata);
     hash.addData(QJsonDocument(snapshot).toJson(QJsonDocument::Compact));
     return QString::fromLatin1(hash.result().toHex());
 }
 
-bool write(Kind kind, const QJsonObject &records, std::optional<QJsonObject> snippetMetadata = std::nullopt)
+bool write(Kind kind, const QJsonObject &records, std::optional<QJsonObject> metadataOverride = std::nullopt)
 {
     const auto name = path(kind);
     if (name.isEmpty() || records.size() > MaxEntries || QFileInfo(name).isSymLink()
@@ -685,14 +748,19 @@ bool write(Kind kind, const QJsonObject &records, std::optional<QJsonObject> sni
         return false;
     }
     QJsonObject document{{QStringLiteral("version"), 1}, {QStringLiteral("entries"), records}};
-    if (kind == Kind::Snippets) {
-        QJsonObject metadata = snippetMetadata.value_or(readSnippetMetadata());
+    if (kind == Kind::Snippets || kind == Kind::Hosts) {
+        QJsonObject metadata = metadataOverride.value_or(kind == Kind::Snippets ? readSnippetMetadata() : readHostMetadata());
         for (auto it = metadata.begin(); it != metadata.end();) {
             if (!records.contains(it.key())) it = metadata.erase(it);
             else ++it;
         }
-        if (!validSnippetMetadata(metadata, records)) return false;
-        if (!metadata.isEmpty()) document.insert(QStringLiteral("snippetMetadata"), metadata);
+        if (kind == Kind::Snippets) {
+            if (!validSnippetMetadata(metadata, records)) return false;
+            if (!metadata.isEmpty()) document.insert(QStringLiteral("snippetMetadata"), metadata);
+        } else {
+            if (!validHostMetadata(metadata, records)) return false;
+            if (!metadata.isEmpty()) document.insert(QStringLiteral("hostMetadata"), metadata);
+        }
     }
     const auto bytes = QJsonDocument(document).toJson(QJsonDocument::Compact);
     if (bytes.size() > MaxBytes) {
@@ -906,7 +974,8 @@ bool validDestination(const QString &destination)
 QVariantList entries(Kind kind)
 {
     const auto records = load(kind);
-    const auto metadata = kind == Kind::Snippets ? readSnippetMetadata() : QJsonObject{};
+    const auto metadata = kind == Kind::Snippets ? readSnippetMetadata()
+        : kind == Kind::Hosts ? readHostMetadata() : QJsonObject{};
     QVariantList result;
     if (!records) {
         return result;
@@ -917,8 +986,30 @@ QVariantList entries(Kind kind)
             const auto fields = metadata.value(it.key()).toObject();
             entry.insert(QStringLiteral("group"), fields.value(QStringLiteral("group")).toString());
             entry.insert(QStringLiteral("tags"), fields.value(QStringLiteral("tags")).toArray().toVariantList());
+        } else if (kind == Kind::Hosts) {
+            const auto fields = hostMetadataValue(metadata, it.key());
+            entry.insert(QStringLiteral("groupPath"), fields.value(QStringLiteral("groupPath")).toString());
+            entry.insert(QStringLiteral("tags"), fields.value(QStringLiteral("tags")).toArray().toVariantList());
         }
         result.append(entry);
+    }
+    return result;
+}
+
+QVariantList filterSshHosts(const QString &groupPath, const QString &tagQuery)
+{
+    if (!validHostGroupPath(groupPath) || tagQuery.size() > 256) return {};
+    const auto query = tagQuery.toCaseFolded().split(QRegularExpression(QStringLiteral("[\\s,]+")), Qt::SkipEmptyParts);
+    QVariantList result;
+    for (const auto &candidate : entries(Kind::Hosts)) {
+        const auto entry = candidate.toMap();
+        const auto path = entry.value(QStringLiteral("groupPath")).toString();
+        if (!groupPath.isEmpty() && path != groupPath && !path.startsWith(groupPath + QLatin1Char('/'))) continue;
+        const auto tags = entry.value(QStringLiteral("tags")).toStringList();
+        const bool matches = std::ranges::all_of(query, [&tags](const QString &term) {
+            return std::ranges::any_of(tags, [&term](const QString &tag) { return tag.toCaseFolded().contains(term); });
+        });
+        if (matches) result.append(entry);
     }
     return result;
 }
@@ -959,6 +1050,29 @@ bool saveSnippet(const QString &name, const QString &text, const QString &group,
     return write(Kind::Snippets, *records, metadata);
 }
 
+bool saveSshHost(const QString &name, const QString &destination, const QString &groupPath, const QStringList &tags)
+{
+    if (!validName(name) || !validValue(Kind::Hosts, destination) || !validHostGroupPath(groupPath) || tags.size() > 12) return false;
+    QSet<QString> seen;
+    QJsonArray tagArray;
+    for (const auto &tag : tags) {
+        if (!validSnippetLabel(tag, 32, false)) return false;
+        const auto normalized = tag.toCaseFolded();
+        if (seen.contains(normalized)) return false;
+        seen.insert(normalized);
+        tagArray.append(tag);
+    }
+    const auto lock = lockStore(Kind::Hosts);
+    if (!lock) return false;
+    auto records = load(Kind::Hosts);
+    if (!records) return false;
+    records->insert(name, destination);
+    auto metadata = readHostMetadata();
+    if (groupPath.isEmpty() && tags.isEmpty()) metadata.remove(name);
+    else metadata.insert(name, QJsonObject{{QStringLiteral("groupPath"), groupPath}, {QStringLiteral("tags"), tagArray}});
+    return write(Kind::Hosts, *records, metadata);
+}
+
 bool saveNew(Kind kind, const QString &name, const QString &value)
 {
     if (!validName(name) || !validValue(kind, value)) return false;
@@ -993,9 +1107,10 @@ bool exportFile(Kind kind, const QUrl &url)
         || (QFileInfo::exists(name) && !QFileInfo(name).isFile())) return false;
     QJsonObject document{{QStringLiteral("format"), QStringLiteral("kwing-workflow")},
         {QStringLiteral("version"), 1}, {QStringLiteral("kind"), kindName(kind)}, {QStringLiteral("entries"), *records}};
-    if (kind == Kind::Snippets) {
-        const auto metadata = readSnippetMetadata();
-        if (!metadata.isEmpty()) document.insert(QStringLiteral("snippetMetadata"), metadata);
+    if (kind == Kind::Snippets || kind == Kind::Hosts) {
+        const auto metadata = kind == Kind::Snippets ? readSnippetMetadata() : readHostMetadata();
+        if (!metadata.isEmpty()) document.insert(kind == Kind::Snippets ? QStringLiteral("snippetMetadata")
+            : QStringLiteral("hostMetadata"), metadata);
     }
     const auto bytes = QJsonDocument(document).toJson(QJsonDocument::Compact);
     if (bytes.size() > MaxBytes) return false;
@@ -1012,9 +1127,10 @@ QByteArray portableEntry(Kind kind,const QString &name)
     QJsonObject document{{QStringLiteral("format"),QStringLiteral("kwing-workflow")},
         {QStringLiteral("version"),1},{QStringLiteral("kind"),kindName(kind)},
         {QStringLiteral("entries"),QJsonObject{{name,entries->value(name)}}}};
-    if (kind == Kind::Snippets) {
-        const auto metadata = readSnippetMetadata();
-        if (metadata.contains(name)) document.insert(QStringLiteral("snippetMetadata"), QJsonObject{{name, metadata.value(name)}});
+    if (kind == Kind::Snippets || kind == Kind::Hosts) {
+        const auto metadata = kind == Kind::Snippets ? readSnippetMetadata() : readHostMetadata();
+        if (metadata.contains(name)) document.insert(kind == Kind::Snippets ? QStringLiteral("snippetMetadata")
+            : QStringLiteral("hostMetadata"), QJsonObject{{name, metadata.value(name)}});
     }
     return QJsonDocument(document).toJson(QJsonDocument::Compact);
 }
@@ -1037,16 +1153,23 @@ QVariantMap reviewImportBytes(Kind kind,const QByteArray &bytes)
     if (!document || !local) {
         return {{QStringLiteral("valid"), false}, {QStringLiteral("error"), i18n("The file is invalid, the wrong workflow type, or the local store is unreadable.")}};
     }
-    const auto localMetadata = kind == Kind::Snippets ? readSnippetMetadata() : QJsonObject{};
+    const auto localMetadata = kind == Kind::Snippets ? readSnippetMetadata()
+        : kind == Kind::Hosts ? readHostMetadata() : QJsonObject{};
     QVariantList review;
     for (auto it = document->entries.constBegin(); it != document->entries.constEnd(); ++it) {
         const bool exists = local->contains(it.key());
-        const bool incomingHasMetadata = document->snippetMetadata.contains(it.key());
+        const auto importedMetadata = kind == Kind::Snippets ? document->snippetMetadata : document->hostMetadata;
+        const bool metadataKind = kind == Kind::Snippets || kind == Kind::Hosts;
+        const bool incomingHasMetadata = metadataKind && importedMetadata.contains(it.key());
+        const auto localEntryMetadata = kind == Kind::Snippets ? snippetMetadataValue(localMetadata, it.key())
+            : hostMetadataValue(localMetadata, it.key());
+        const auto incomingEntryMetadata = kind == Kind::Snippets ? snippetMetadataValue(importedMetadata, it.key())
+            : hostMetadataValue(importedMetadata, it.key());
         const bool sameMetadata = !incomingHasMetadata
-            || snippetMetadataValue(localMetadata, it.key()) == snippetMetadataValue(document->snippetMetadata, it.key());
+            || localEntryMetadata == incomingEntryMetadata;
         const bool same = exists && local->value(it.key()) == it.value() && sameMetadata;
-        const auto existingMetadata = snippetMetadataValue(localMetadata, it.key());
-        const auto incomingMetadata = snippetMetadataValue(document->snippetMetadata, it.key());
+        const auto existingMetadata = localEntryMetadata;
+        const auto incomingMetadata = incomingEntryMetadata;
         QVariantMap entry{{QStringLiteral("name"), it.key()}, {QStringLiteral("incoming"), it.value().toString()},
             {QStringLiteral("existing"), local->value(it.key()).toString()},
             {QStringLiteral("status"), same ? QStringLiteral("same") : exists ? QStringLiteral("conflict") : QStringLiteral("new")}};
@@ -1054,6 +1177,11 @@ QVariantMap reviewImportBytes(Kind kind,const QByteArray &bytes)
             entry.insert(QStringLiteral("incomingGroup"), incomingMetadata.value(QStringLiteral("group")).toString());
             entry.insert(QStringLiteral("incomingTags"), incomingMetadata.value(QStringLiteral("tags")).toArray().toVariantList());
             entry.insert(QStringLiteral("existingGroup"), existingMetadata.value(QStringLiteral("group")).toString());
+            entry.insert(QStringLiteral("existingTags"), existingMetadata.value(QStringLiteral("tags")).toArray().toVariantList());
+        } else if (kind == Kind::Hosts) {
+            entry.insert(QStringLiteral("incomingGroupPath"), incomingMetadata.value(QStringLiteral("groupPath")).toString());
+            entry.insert(QStringLiteral("incomingTags"), incomingMetadata.value(QStringLiteral("tags")).toArray().toVariantList());
+            entry.insert(QStringLiteral("existingGroupPath"), existingMetadata.value(QStringLiteral("groupPath")).toString());
             entry.insert(QStringLiteral("existingTags"), existingMetadata.value(QStringLiteral("tags")).toArray().toVariantList());
         }
         review.append(entry);
@@ -1068,21 +1196,26 @@ bool importBytes(Kind kind,const QByteArray &bytes,const QString &revision,const
     if (!lock) return false;
     const auto document = decodePortable(kind, bytes);
     auto local = load(kind);
-    auto metadata = kind == Kind::Snippets ? readSnippetMetadata() : QJsonObject{};
+    auto metadata = kind == Kind::Snippets ? readSnippetMetadata()
+        : kind == Kind::Hosts ? readHostMetadata() : QJsonObject{};
     if (!document || !local || importRevision(*document, kind, *local, metadata) != revision) return false;
     QSet<QString> seen;
     for (const auto &name : selected) {
         if (seen.contains(name) || !document->entries.contains(name)) return false;
         seen.insert(name);
         const auto incoming = document->entries.value(name);
-        const bool metadataConflict = kind == Kind::Snippets && document->snippetMetadata.contains(name)
-            && snippetMetadataValue(metadata, name) != snippetMetadataValue(document->snippetMetadata, name);
+        const auto importedMetadata = kind == Kind::Snippets ? document->snippetMetadata : document->hostMetadata;
+        const bool metadataKind = kind == Kind::Snippets || kind == Kind::Hosts;
+        const auto currentEntryMetadata = kind == Kind::Snippets ? snippetMetadataValue(metadata, name) : hostMetadataValue(metadata, name);
+        const auto importedEntryMetadata = kind == Kind::Snippets ? snippetMetadataValue(importedMetadata, name) : hostMetadataValue(importedMetadata, name);
+        const bool metadataConflict = metadataKind && importedMetadata.contains(name)
+            && currentEntryMetadata != importedEntryMetadata;
         if (local->contains(name) && (local->value(name) != incoming || metadataConflict) && !replace) return false;
         local->insert(name, incoming);
-        if (kind == Kind::Snippets && document->snippetMetadata.contains(name))
-            metadata.insert(name, document->snippetMetadata.value(name));
+        if (metadataKind && importedMetadata.contains(name)) metadata.insert(name, importedMetadata.value(name));
     }
-    return write(kind, *local, kind == Kind::Snippets ? std::optional<QJsonObject>{metadata} : std::nullopt);
+    return write(kind, *local, (kind == Kind::Snippets || kind == Kind::Hosts)
+        ? std::optional<QJsonObject>{metadata} : std::nullopt);
 }
 
 QString remoteProgram(const QString &mode)

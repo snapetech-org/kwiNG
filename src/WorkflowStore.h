@@ -28,8 +28,10 @@ struct OutputWatchStyle {
 enum class Kind { Snippets, Hosts, SerialProfiles, OutputWatchRecipes, MacroRecipes, Workgroups };
 constexpr qsizetype MaxText = 16384;
 [[nodiscard]] QVariantList entries(Kind kind);
+[[nodiscard]] QVariantList filterSshHosts(const QString &groupPath, const QString &tagQuery);
 [[nodiscard]] bool save(Kind kind, const QString &name, const QString &value);
 [[nodiscard]] bool saveSnippet(const QString &name, const QString &text, const QString &group, const QStringList &tags);
+[[nodiscard]] bool saveSshHost(const QString &name, const QString &destination, const QString &groupPath, const QStringList &tags);
 [[nodiscard]] bool saveNew(Kind kind, const QString &name, const QString &value);
 [[nodiscard]] bool validMacroRecipe(const QString &value);
 [[nodiscard]] bool validWorkgroupRecipe(const QString &value);

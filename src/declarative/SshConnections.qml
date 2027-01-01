@@ -17,9 +17,11 @@ Controls.Dialog {
     property var records: []
     property string message: ""
     property bool deleting: false
+    property string selectedGroupPath: ""
     readonly property string mode: modeBox.currentValue ?? "ssh"
     readonly property bool providerAvailable: sessionModel.remoteProviderAvailable(mode)
     readonly property bool tunnel: mode === "forward" || mode === "socks"
+    readonly property var filteredRecords: sessionModel.filterSshHosts(selectedGroupPath, tagFilter.text)
 
     objectName: "sshConnections"
     modal: true
@@ -30,6 +32,20 @@ Controls.Dialog {
 
     function refresh(): void {
         records = sessionModel.sshHosts();
+        const groups = new Set();
+        records.forEach(record => {
+            const parts = (record.groupPath ?? "").split("/").filter(part => part.length > 0);
+            let path = "";
+            parts.forEach(part => {
+                path = path.length > 0 ? path + "/" + part : part;
+                groups.add(path);
+            });
+        });
+        const options = [{label: KI18n.i18nc("@item:inlistbox", "All groups"), value: ""}];
+        Array.from(groups).sort((a, b) => a.localeCompare(b)).forEach(path => options.push({label: path, value: path}));
+        groupFilter.model = options;
+        groupFilter.currentIndex = 0;
+        dialog.selectedGroupPath = "";
         savedBox.currentIndex = -1;
         aliasesBox.model = sessionModel.sshAliases();
         aliasesBox.currentIndex = -1;
@@ -43,6 +59,9 @@ Controls.Dialog {
         refresh();
         nameField.clear();
         destination.clear();
+        groupPathField.clear();
+        tagField.clear();
+        tagFilter.clear();
         message = "";
         deleting = false;
         modeBox.currentIndex = 0;
@@ -55,6 +74,9 @@ Controls.Dialog {
     onClosed: {
         nameField.clear();
         destination.clear();
+        groupPathField.clear();
+        tagField.clear();
+        tagFilter.clear();
         records = [];
         aliasesBox.model = [];
         deleting = false;
@@ -101,18 +123,40 @@ Controls.Dialog {
                         : KI18n.i18nc("@info", "Use the interactive SFTP console to list, upload or download files.")
         }
 
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.ComboBox {
+                id: groupFilter
+                Layout.fillWidth: true
+                textRole: "label"
+                valueRole: "value"
+                model: [{label: KI18n.i18nc("@item:inlistbox", "All groups"), value: ""}]
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Filter saved connections by group")
+                onActivated: dialog.selectedGroupPath = currentValue ?? ""
+            }
+            Controls.TextField {
+                id: tagFilter
+                Layout.fillWidth: true
+                maximumLength: 256
+                placeholderText: KI18n.i18nc("@info:placeholder", "Filter by tag…")
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Filter saved connections by tags")
+            }
+        }
+
         Controls.ComboBox {
             id: savedBox
             Layout.fillWidth: true
-            model: dialog.records
+            model: dialog.filteredRecords
             textRole: "name"
             displayText: currentIndex < 0 ? KI18n.i18nc("@info:placeholder", "Saved connections…") : currentText
             Accessible.name: KI18n.i18nc("@info:accessibility", "Saved SSH connections")
             onActivated: {
-                const record = dialog.records[currentIndex];
+                const record = dialog.filteredRecords[currentIndex];
                 if (record) {
                     nameField.text = record.name;
                     destination.text = record.value;
+                    groupPathField.text = record.groupPath ?? "";
+                    tagField.text = (record.tags ?? []).join(", ");
                     dialog.deleting = false;
                 }
             }
@@ -198,6 +242,28 @@ Controls.Dialog {
         RowLayout {
             Layout.fillWidth: true
             Controls.TextField {
+                id: groupPathField
+                Layout.fillWidth: true
+                maximumLength: 160
+                placeholderText: KI18n.i18nc("@info:placeholder", "Group path, for example Production/Database")
+                Accessible.name: KI18n.i18nc("@info:accessibility", "Nested SSH connection group path")
+            }
+            Controls.TextField {
+                id: tagField
+                Layout.fillWidth: true
+                maximumLength: 400
+                placeholderText: KI18n.i18nc("@info:placeholder", "Tags, separated by commas")
+                Accessible.name: KI18n.i18nc("@info:accessibility", "SSH connection tags")
+            }
+        }
+        Controls.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: KI18n.i18nc("@info", "A nested group filter includes its child groups. Tags stay attached to the saved connection and travel with reviewed exports.")
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Controls.TextField {
                 id: nameField
                 Layout.fillWidth: true
                 maximumLength: 100
@@ -209,8 +275,9 @@ Controls.Dialog {
                 text: dialog.exists(nameField.text.trim()) ? KI18n.i18nc("@action:button", "Replace Saved") : KI18n.i18nc("@action:button", "Save")
                 enabled: nameField.text.trim().length > 0 && destination.text.trim().length > 0
                 onClicked: {
-                    const ok = dialog.sessionModel.saveSshHost(nameField.text.trim(), destination.text.trim());
-                    dialog.message = ok ? KI18n.i18nc("@info", "Connection saved.") : KI18n.i18nc("@info", "Could not save. Enter a name and a valid SSH destination without command-line options.");
+                    const tags = tagField.text.split(",").map(tag => tag.trim()).filter(tag => tag.length > 0);
+                    const ok = dialog.sessionModel.saveSshHost(nameField.text.trim(), destination.text.trim(), groupPathField.text.trim(), tags);
+                    dialog.message = ok ? KI18n.i18nc("@info", "Connection saved.") : KI18n.i18nc("@info", "Could not save. Check the destination, nested group path and unique tags.");
                     if (ok)
                         dialog.refresh();
                 }

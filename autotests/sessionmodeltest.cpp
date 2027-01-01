@@ -694,6 +694,48 @@ void TabModelTest::workflowImportReview()
     review = reviewImport(Kind::Snippets, url);
     QVERIFY(importFile(Kind::Snippets, url, review.value(QStringLiteral("revision")).toString(), {name}, false));
     QVERIFY(remove(Kind::Snippets, name));
+
+    const auto hostName = QStringLiteral("SSH group test ") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto hostUrl = QUrl::fromLocalFile(dir.filePath(QStringLiteral("hosts.json")));
+    QVERIFY(!saveSshHost(hostName, QStringLiteral("ops@db.example"), QStringLiteral("Production//Database"), {}));
+    QVERIFY(!saveSshHost(hostName, QStringLiteral("ops@db.example"), QStringLiteral("Production/Database"),
+        {QStringLiteral("critical"), QStringLiteral("CRITICAL")}));
+    QVERIFY(saveSshHost(hostName, QStringLiteral("ops@db.example"), QStringLiteral("Production/Database"),
+        {QStringLiteral("critical"), QStringLiteral("on-call")}));
+    const auto hostEntry = [&hostName] {
+        for (const auto &candidate : entries(Kind::Hosts)) {
+            const auto value = candidate.toMap();
+            if (value.value(QStringLiteral("name")).toString() == hostName) return value;
+        }
+        return QVariantMap{};
+    };
+    auto host = hostEntry();
+    QCOMPARE(host.value(QStringLiteral("name")).toString(), hostName);
+    QCOMPARE(host.value(QStringLiteral("groupPath")).toString(), QStringLiteral("Production/Database"));
+    QCOMPARE(host.value(QStringLiteral("tags")).toStringList(), QStringList({QStringLiteral("critical"), QStringLiteral("on-call")}));
+    const auto groupedHosts = filterSshHosts(QStringLiteral("Production"), QStringLiteral("CRIT on"));
+    QVERIFY(std::ranges::any_of(groupedHosts, [&hostName](const QVariant &candidate) {
+        return candidate.toMap().value(QStringLiteral("name")).toString() == hostName;
+    }));
+    const auto wrongChild = filterSshHosts(QStringLiteral("Production/Compute"), QStringLiteral("critical"));
+    QVERIFY(std::ranges::none_of(wrongChild, [&hostName](const QVariant &candidate) {
+        return candidate.toMap().value(QStringLiteral("name")).toString() == hostName;
+    }));
+    QVERIFY(exportFile(Kind::Hosts, hostUrl));
+    QVERIFY(saveSshHost(hostName, QStringLiteral("ops@db.example"), QStringLiteral("Staging/Database"),
+        {QStringLiteral("staging")}));
+    auto hostReview = reviewImport(Kind::Hosts, hostUrl);
+    QVERIFY(hostReview.value(QStringLiteral("valid")).toBool());
+    const auto hostRow = hostReview.value(QStringLiteral("entries")).toList().first().toMap();
+    QCOMPARE(hostRow.value(QStringLiteral("status")).toString(), QStringLiteral("conflict"));
+    QCOMPARE(hostRow.value(QStringLiteral("incomingGroupPath")).toString(), QStringLiteral("Production/Database"));
+    QCOMPARE(hostRow.value(QStringLiteral("existingGroupPath")).toString(), QStringLiteral("Staging/Database"));
+    QVERIFY(!importFile(Kind::Hosts, hostUrl, hostReview.value(QStringLiteral("revision")).toString(), {hostName}, false));
+    QVERIFY(importFile(Kind::Hosts, hostUrl, hostReview.value(QStringLiteral("revision")).toString(), {hostName}, true));
+    host = hostEntry();
+    QCOMPARE(host.value(QStringLiteral("groupPath")).toString(), QStringLiteral("Production/Database"));
+    QCOMPARE(host.value(QStringLiteral("tags")).toStringList(), QStringList({QStringLiteral("critical"), QStringLiteral("on-call")}));
+    QVERIFY(remove(Kind::Hosts, hostName));
 }
 
 void TabModelTest::runbookExecutionRecovery()

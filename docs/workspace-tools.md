@@ -440,7 +440,7 @@ The embedded KDE terminal has one pane per tab. Right-click inside the terminal 
 
 ## Connection and console providers
 
-The **Connections and Tunnels** dialog saves destination bookmarks, not credentials. It indexes literal Host aliases in the user’s `~/.ssh/config` and bounded static Include files and globs. This is not an effective-route resolver: dynamic environment/percent tokens and Match commands are not evaluated by discovery. The installed client interprets the real config. Configure ports, jump hosts, identities, agent integration and host-key policies in OpenSSH; kwiNG does not override them or bypass verification.
+The **Connections and Tunnels** dialog saves destination bookmarks, not credentials. Organize them with slash-separated nested group paths and up to twelve tags; selecting a parent group includes its child groups, and the tag filter matches every entered term. Group paths and tags are included in reviewed portable exports and imports. The dialog also indexes literal Host aliases in the user’s `~/.ssh/config` and bounded static Include files and globs. This is not an effective-route resolver: dynamic environment/percent tokens and Match commands are not evaluated by discovery. The installed client interprets the real config. Configure ports, jump hosts, identities, agent integration and host-key policies in OpenSSH; kwiNG does not override them or bypass verification.
 
 | Mode | Local provider | Behavior |
 |---|---|---|
