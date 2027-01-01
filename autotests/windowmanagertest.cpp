@@ -519,6 +519,14 @@ void WindowManagerTest::reviewPasteAndResizeTabs()
     auto *handle = findVisualItem(window->contentItem(), QStringLiteral("tabRailResize"));
     QVERIFY(handle);
     QTRY_VERIFY(handle->isVisible());
+    {
+        AccessibleActivation accessibility;
+        auto *accessibleHandle = QAccessible::queryAccessibleInterface(handle);
+        QVERIFY(accessibleHandle);
+        QCOMPARE(accessibleHandle->role(), QAccessible::Splitter);
+        QVERIFY(accessibleHandle->text(QAccessible::Name).contains(QStringLiteral("Tab sidebar width")));
+        QVERIFY(accessibleHandle->text(QAccessible::Description).contains(QStringLiteral("Left and Right to resize")));
+    }
     handle->forceActiveFocus();
     QTest::keyClick(window, Qt::Key_Right);
     QTRY_COMPARE(fixture.settings.tabRailWidth(), 9);

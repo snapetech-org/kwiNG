@@ -2993,3 +2993,25 @@ no local test or build was run.
   72-hour soak against `4464514b` are both active. K01 remains open for soak
   completion, a paired 10% improvement, native compositor and hardware
   evidence, platform coverage, screen-reader runs and real IME qualification.
+
+### January 1 headless Orca and tab-rail accessibility qualification
+
+- The Release build ran under Xvfb with Openbox, software rendering and an
+  isolated D-Bus session. Orca **51.2** enabled accessibility and selected
+  kwiNG's application script. AT-SPI exposed the `kwiNG : sh` window, terminal,
+  application-menu button, tab controls and a tab-rail resize handle named
+  **Tab sidebar width** with keyboard instructions.
+- Orca initially saw the tab-rail handle as an unknown role because QML marked
+  it `Accessible.Grip`. The handle now uses `Accessible.Splitter`, matching
+  pane dividers; AT-SPI reports it as `split pane`. The regression check
+  verifies its role, accessible name and resize description. The full headless
+  Release CTest suite passed **69/69** and benchmark tests passed **74/74**.
+- Audio was routed to a null device. This verifies Orca registration and the
+  exported accessibility tree, not audible speech behavior, Braille hardware,
+  physical display interaction or real IME behavior. K01 remains open for the
+  active 24-hour and 72-hour soaks, a paired 10% performance improvement,
+  native compositor/hardware evidence and the supported-platform matrix.
+  Evidence is retained under
+  `/home/keith/.codex/task-scratch/kwing-k01-scale-20261230/build-main-a11y-61938482/`
+  and
+  `/home/keith/.codex/task-scratch/kwing-k01-scale-20261230/orca-screen-reader-role-61938482/`.

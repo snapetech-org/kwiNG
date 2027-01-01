@@ -3417,7 +3417,7 @@ Kirigami.AbstractApplicationWindow {
                     activeFocusOnTab: true
                     hoverEnabled: true
                     cursorShape: Qt.SplitHCursor
-                    Accessible.role: Accessible.Grip
+                    Accessible.role: Accessible.Splitter
                     Accessible.name: KI18n.i18nc("@info:accessibility", "Tab sidebar width")
                     Accessible.description: KI18n.i18nc("@info", "Drag or use Left and Right to resize. Double-click or press Home to reset.")
                     Controls.ToolTip.text: Accessible.description
